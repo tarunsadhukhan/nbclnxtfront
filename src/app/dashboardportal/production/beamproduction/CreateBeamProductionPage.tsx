@@ -6,8 +6,6 @@ import {
   Autocomplete,
   Box,
   Button,
-  Chip,
-  CircularProgress,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -21,138 +19,126 @@ import {
   TableHead,
   TableRow,
   TextField,
-  Tooltip,
   Typography,
 } from "@mui/material";
 import { Save as SaveIcon, Trash2 as DeleteIcon, X } from "lucide-react";
-import { entryGridCellColorsSx, fullScreenBesideSidebar, handleGridEnterKey } from "@/components/ui/entryGrid";
+import { z } from "zod";
+import {
+  entryGridCellColorsSx,
+  fullScreenBesideSidebar,
+  handleGridEnterKey,
+  pickCellBg,
+} from "@/components/ui/entryGrid";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import { todayIso } from "@/components/reports/reportDates";
+import { beamingTotals, fixed, lineValue } from "./beamingCalc";
 import type {
-  BeamingProdGridRow,
-  BeamingProdRecord,
+  BeamingDoc,
+  BeamingDocKey,
+  BeamingGridRow,
   BeamingProdSetup,
   Option,
   QualityOption,
 } from "./types";
 
-const EMPTY_OPTIONS: Option[] = Object.freeze([]) as unknown as Option[];
-const EMPTY_QUALITIES: QualityOption[] = Object.freeze([]) as unknown as QualityOption[];
+const EMPTY_SETUP: BeamingProdSetup = { periods: [], machines: [], shifts: [], qualities: [] };
+const DEPARTMENT = "BEAMING";
 
 interface Props {
-  open: boolean;
   onClose: () => void;
-  onSaved?: (message: string) => void;
-  editId?: number;
+  onSaved: (message: string) => void;
+  /** Document to open; undefined = new entry. */
+  editDoc?: BeamingDocKey;
 }
 
-const blankGridRow = (): BeamingProdGridRow => ({
-  machine_id: "",
-  quality_id: "",
-  prod_qty: "",
-  wk_hrs: "",
-  lost_hrs: "",
-  saved_id: null,
-  dirty: false,
-  remarks: null,
-});
+const blankRow = (): BeamingGridRow => ({ quality: null, prod_qty: "" });
+const isBlank = (r: BeamingGridRow) => r.quality === null && r.prod_qty.trim() === "";
 
-/** Saved and untouched since — shown as "Saved", skipped by Save All. */
-function isRowSavedClean(row: BeamingProdGridRow): boolean {
-  return row.saved_id != null && !row.dirty;
-}
+/** Save payload — mirrors the backend checks. */
+const saveSchema = z
+  .object({
+    branch_id: z.number({ message: "Select a branch in the sidebar" }),
+    prod_date: z.string().min(1, "Select a period"),
+    shift: z.string().min(1, "Select a shift"),
+    machine_id: z.number({ message: "Select a machine" }),
+    wk_hrs: z.coerce.number({ message: "Mach. HR must be a number" }).positive("Enter Mach. HR"),
+    lost_hrs: z.coerce.number({ message: "Lost HR must be a number" }).min(0, "Lost HR can't be negative"),
+    lines: z
+      .array(
+        z.object({
+          quality_id: z.number({ message: "Select a quality" }),
+          prod_qty: z.coerce.number({ message: "Production must be a number" }).positive("Enter the production"),
+        }),
+      )
+      .min(1, "Enter at least one quality line"),
+    line_ids: z.array(z.number()),
+  })
+  .refine((v) => v.lost_hrs < v.wk_hrs, { message: "Lost HR must be less than Mach. HR" });
 
-/** A row is "complete" when it can become a saved line: machine + quality chosen, qty > 0. */
-function isRowComplete(row: BeamingProdGridRow): boolean {
-  const qty = Number(row.prod_qty);
-  return (
-    row.machine_id !== "" &&
-    row.quality_id !== "" &&
-    row.prod_qty.trim() !== "" &&
-    Number.isFinite(qty) &&
-    qty > 0
-  );
-}
-
-/** A wholly-blank row (e.g. the trailing auto-added row) is ignored on save. */
-function isRowBlank(row: BeamingProdGridRow): boolean {
-  return (
-    row.machine_id === "" &&
-    row.quality_id === "" &&
-    row.prod_qty.trim() === "" &&
-    row.wk_hrs.trim() === "" &&
-    row.lost_hrs.trim() === ""
-  );
-}
-
-function optionalHourValid(value: string): boolean {
-  if (value.trim() === "") return true;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0;
-}
-
-function hoursValid(row: BeamingProdGridRow): boolean {
-  return optionalHourValid(row.wk_hrs) && optionalHourValid(row.lost_hrs);
-}
-
-/** Read-only cell display for the rate / derived hours ("—" until known). */
-function fmtNum(n: number | null): string {
-  return n != null && Number.isFinite(n) ? String(n) : "—";
-}
-
-// Shared spreadsheet-cell styling — full grid lines (theme divider token) and
-// tight padding, applied to every TableCell instead of repeating it per cell.
 const cellSx = { border: "1px solid", borderColor: "divider", py: 0.5, px: 1 } as const;
 const headCellSx = { ...cellSx, fontWeight: 600, backgroundColor: "action.hover" } as const;
+const pickFieldSx = { "& .MuiInputBase-root": { backgroundColor: pickCellBg } };
+
+/** Short fields, so the whole entry fits the window without scrolling. */
+const compactFieldsSx = {
+  "& .MuiOutlinedInput-root": { height: 32, fontSize: "0.8125rem" },
+  "& .MuiOutlinedInput-root .MuiOutlinedInput-input": { py: 0, px: 1 },
+  "& .MuiInputLabel-outlined": { fontSize: "0.8125rem" },
+  "& .MuiInputLabel-outlined:not(.MuiInputLabel-shrink)": { transform: "translate(10px, 7px) scale(1)" },
+} as const;
+
+const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Greyed-out field of the legacy screen: shown, never keyed. */
+function ReadOnlyField({ label, value, numeric }: { label: string; value: string; numeric?: boolean }) {
+  return (
+    <TextField
+      size="small"
+      label={label}
+      value={value}
+      slotProps={{
+        inputLabel: { shrink: true },
+        input: { readOnly: true, sx: { backgroundColor: "action.hover" } },
+        htmlInput: { tabIndex: -1, style: numeric ? { textAlign: "right" } : undefined },
+      }}
+    />
+  );
+}
 
 /**
- * Create / edit dialog for Beaming Production entries — one spreadsheet-style
- * grid for both modes. Production Date + Spell are entered once at the top;
- * below is an Excel-like bordered grid of machine/quality/qty rows.
+ * Beaming Production entry, laid out like the legacy "Prod - Beaming" screen.
  *
- * CREATE: the last row auto-extends into a fresh blank row once complete, and
- * one POST saves every non-blank row as a bulk batch. EDIT: the record loads
- * as a single editable grid row (no auto-extend) and Save PUTs that record.
- * The rate shows read-only from the quality master; Div Hrs shows wk_hrs * 3.
- * The server resolves the real rate and computes amount/divisible hours.
+ * One document per period + shift + machine: the machine's hours and computed
+ * rates on the left, the quality lines on the right, saved as a whole. Picking a
+ * period + shift + machine that was already entered opens that document.
+ * Mounted only while open, so every opening starts from a clean state.
  */
-export default function CreateBeamProductionPage({
-  open,
-  onClose,
-  onSaved,
-  editId,
-}: Props) {
+export default function CreateBeamProductionPage({ onClose, onSaved, editDoc }: Props) {
   const { selectedCompany, selectedBranches } = useSidebarContext();
   const coId = selectedCompany?.co_id;
   const branchId = selectedBranches.length > 0 ? selectedBranches[0] : undefined;
-  const isEdit = editId !== undefined;
+  const branchName = selectedCompany?.branches.find((b) => b.branch_id === branchId)?.branch_name ?? "";
 
+  const [setup, setSetup] = useState<BeamingProdSetup>(EMPTY_SETUP);
+  const [prodDate, setProdDate] = useState(editDoc?.prod_date ?? "");
+  const [shift, setShift] = useState(editDoc?.shift ?? "");
+  const [machineId, setMachineId] = useState<number | null>(editDoc?.machine_id ?? null);
+  const [machHrs, setMachHrs] = useState("");
+  const [lostHrs, setLostHrs] = useState("");
+  const [rows, setRows] = useState<BeamingGridRow[]>(() => [blankRow()]);
+  /** Ids of the opened document's lines; empty = this is a new document. */
+  const [lineIds, setLineIds] = useState<number[]>([]);
+  /** Bumped to read the document again (after a save, or on Cancel). */
+  const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [machines, setMachines] = useState<Option[]>(EMPTY_OPTIONS);
-  const [shifts, setShifts] = useState<Option[]>(EMPTY_OPTIONS);
-  const [qualities, setQualities] = useState<QualityOption[]>(EMPTY_QUALITIES);
+  const [error, setError] = useState("");
+  const isSaved = lineIds.length > 0;
 
-  const [prodDate, setProdDate] = useState("");
-  const [shift, setShift] = useState("");
-  const [rows, setRows] = useState<BeamingProdGridRow[]>(() => [blankGridRow()]);
-
-  const [snackbar, setSnackbar] = useState<{
-    open: boolean;
-    message: string;
-    severity: "success" | "error";
-  }>({ open: false, message: "", severity: "success" });
-
-  const notifyError = useCallback(
-    (message: string) => setSnackbar({ open: true, message, severity: "error" }),
-    [],
-  );
-
-  // Dropdown options, refreshed whenever the dialog opens for a new branch.
   useEffect(() => {
-    if (!open || coId == null) return;
+    if (coId == null) return;
     let cancelled = false;
     (async () => {
       const params = new URLSearchParams({ co_id: String(coId) });
@@ -163,207 +149,182 @@ export default function CreateBeamProductionPage({
       );
       if (cancelled) return;
       if (error || !data) {
-        notifyError(error || "Failed to load dropdown options");
+        setError(error || "Failed to load dropdown options");
         return;
       }
-      setMachines(data.data?.machines ?? EMPTY_OPTIONS);
-      setShifts(data.data?.shifts ?? EMPTY_OPTIONS);
-      setQualities(data.data?.qualities ?? EMPTY_QUALITIES);
+      setSetup(data.data);
+      // New entry: default to the last completed fortnight (list is newest first).
+      const today = todayIso();
+      const last = data.data.periods.find((p) => p.value < today);
+      if (last) setProdDate((prev) => prev || last.value);
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, coId, branchId, notifyError]);
+  }, [coId, branchId]);
 
-  const loadRecord = useCallback(async () => {
-    if (editId === undefined) return;
-    setLoading(true);
-    try {
-      const { data, error } = await fetchWithCookie<{ data: BeamingProdRecord }>(
-        `${apiRoutesPortalMasters.BEAMING_PROD_BY_ID}/${editId}`,
-        "GET",
-      );
-      if (error || !data) throw new Error(error || "Failed to load beaming entry");
-      const rec = data.data;
-      setProdDate((rec.prod_date ?? "").slice(0, 10));
-      setShift(rec.shift ?? "");
-      setRows([
-        {
-          machine_id: rec.machine_id ?? "",
-          quality_id: rec.quality_id ?? "",
-          prod_qty: rec.prod_qty != null ? String(rec.prod_qty) : "",
-          wk_hrs: rec.wk_hrs != null ? String(rec.wk_hrs) : "",
-          lost_hrs: rec.lost_hrs != null ? String(rec.lost_hrs) : "",
-          saved_id: rec.beaming_prod_id,
-          dirty: false,
-          remarks: rec.remarks ?? null,
-        },
-      ]);
-    } catch (err: unknown) {
-      notifyError(err instanceof Error ? err.message : "Error loading beaming entry");
-    } finally {
-      setLoading(false);
-    }
-  }, [editId, notifyError]);
+  const clearEntry = useCallback(() => {
+    setMachHrs("");
+    setLostHrs("");
+    setRows([blankRow()]);
+    setLineIds([]);
+  }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    if (editId !== undefined) {
-      void loadRecord();
-    } else {
-      setProdDate(todayIso());
-      setShift("");
-      setRows([blankGridRow()]);
-    }
-  }, [open, editId, loadRecord]);
-
-  const machineById = useMemo(() => {
-    const m = new Map<number, Option>();
-    for (const o of machines) m.set(Number(o.value), o);
-    return m;
-  }, [machines]);
-
-  const qualityById = useMemo(() => {
-    const m = new Map<number, QualityOption>();
-    for (const o of qualities) m.set(Number(o.value), o);
-    return m;
-  }, [qualities]);
-
-  const setRowField = useCallback(
-    <K extends keyof BeamingProdGridRow>(index: number, key: K, value: BeamingProdGridRow[K]) => {
-      setRows((prev) => {
-        const next = [...prev];
-        // Any change makes the row pending again ("Saved" clears until re-saved).
-        next[index] = { ...next[index], [key]: value, dirty: true };
-        // Auto-add a fresh blank row once the LAST row becomes complete (create only).
-        if (!isEdit && index === next.length - 1 && isRowComplete(next[index])) {
-          next.push(blankGridRow());
-        }
-        return next;
-      });
-    },
-    [isEdit],
+  const docParams = useMemo(
+    () =>
+      branchId != null && prodDate && shift && machineId != null
+        ? new URLSearchParams({
+            branch_id: String(branchId),
+            prod_date: prodDate,
+            shift,
+            machine_id: String(machineId),
+          }).toString()
+        : null,
+    [branchId, prodDate, shift, machineId],
   );
 
-  // Date/spell apply to every row — changing them makes saved rows pending again.
-  const markSavedRowsDirty = useCallback(() => {
-    setRows((prev) =>
-      prev.some((r) => r.saved_id != null && !r.dirty)
-        ? prev.map((r) => (r.saved_id != null ? { ...r, dirty: true } : r))
-        : prev,
-    );
-  }, []);
+  // Period + shift + machine picked: open that document, if it was entered before.
+  useEffect(() => {
+    if (docParams === null) return;
+    let cancelled = false;
+    setLoading(true);
+    (async () => {
+      const { data, error } = await fetchWithCookie<{ data: BeamingDoc }>(
+        `${apiRoutesPortalMasters.BEAMING_PROD_DOC}?${docParams}`,
+        "GET",
+      );
+      if (cancelled) return;
+      setLoading(false);
+      if (error || !data) {
+        setError(error || "Failed to load the entry");
+        return;
+      }
+      const doc = data.data;
+      if (doc.lines.length === 0) return;
+      setMachHrs(String(doc.wk_hrs));
+      setLostHrs(String(doc.lost_hrs));
+      setLineIds(doc.lines.map((l) => l.beaming_prod_id));
+      setRows([
+        ...doc.lines.map((l) => ({
+          quality: {
+            value: String(l.quality_id),
+            label: `${l.quality_code ?? ""} - ${l.quality_desc ?? ""}`,
+            quality_code: l.quality_code,
+            quality_desc: l.quality_desc,
+            quality_rate: l.rate,
+          },
+          prod_qty: String(l.prod_qty),
+        })),
+        blankRow(),
+      ]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [docParams, reload]);
 
-  const removeRow = useCallback((index: number) => {
-    setRows((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
-  }, []);
+  /** Leaving an opened document must not carry its figures over to the next one. */
+  const leaveDoc = () => {
+    if (isSaved) clearEntry();
+  };
 
-  const nonBlankRows = useMemo(() => rows.filter((r) => !isRowBlank(r)), [rows]);
-  const pendingRows = useMemo(() => nonBlankRows.filter((r) => !isRowSavedClean(r)), [nonBlankRows]);
+  const setRow = (index: number, change: Partial<BeamingGridRow>) => {
+    setRows((prev) => {
+      const next = prev.map((r, i) => (i === index ? { ...r, ...change } : r));
+      if (!isBlank(next[next.length - 1])) next.push(blankRow());
+      return next;
+    });
+  };
 
-  const headerValid = prodDate.trim() !== "" && shift.trim() !== "";
-  const rowSaveable = (r: BeamingProdGridRow) =>
-    headerValid && isRowComplete(r) && hoursValid(r);
+  const removeRow = (index: number) => {
+    setRows((prev) => prev.filter((_, i) => i !== index));
+  };
 
-  // Save All only sends pending rows (unsaved or edited); "Saved" rows are skipped.
-  const canSaveAll =
-    pendingRows.length > 0 && nonBlankRows.every((r) => rowSaveable(r));
+  const totals = useMemo(
+    () =>
+      beamingTotals(
+        Number(machHrs) || 0,
+        Number(lostHrs) || 0,
+        rows.map((r) => ({ qty: Number(r.prod_qty) || 0, rate: r.quality?.quality_rate ?? 0 })),
+      ),
+    [machHrs, lostHrs, rows],
+  );
+  const d = totals.derived;
 
-  /** POST a new row or PUT an already-saved one; returns the row's server id. */
-  const saveRowRequest = async (
-    r: BeamingProdGridRow,
-  ): Promise<{ id: number | null; error: string | null }> => {
-    const body = {
-      branch_id: branchId ?? null,
+  const handleSave = async () => {
+    const lines = rows.filter((r) => !isBlank(r));
+    const parsed = saveSchema.safeParse({
+      branch_id: branchId,
       prod_date: prodDate,
       shift,
-      machine_id: r.machine_id,
-      quality_id: r.quality_id,
-      prod_qty: Number(r.prod_qty),
-      wk_hrs: r.wk_hrs.trim() === "" ? null : Number(r.wk_hrs),
-      lost_hrs: r.lost_hrs.trim() === "" ? null : Number(r.lost_hrs),
-      remarks: r.remarks,
-    };
-    if (r.saved_id != null) {
-      const { error } = await fetchWithCookie(
-        `${apiRoutesPortalMasters.BEAMING_PROD_EDIT}/${r.saved_id}`,
-        "PUT",
-        body,
-      );
-      return { id: r.saved_id, error: error ?? null };
+      machine_id: machineId ?? undefined,
+      wk_hrs: machHrs,
+      lost_hrs: lostHrs || 0,
+      lines: lines.map((r) => ({ quality_id: r.quality ? Number(r.quality.value) : undefined, prod_qty: r.prod_qty })),
+      line_ids: lineIds,
+    });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const line = issue.path[0] === "lines" && typeof issue.path[1] === "number" ? `Line ${issue.path[1] + 1}: ` : "";
+      setError(line + issue.message);
+      return;
     }
-    const { data, error } = await fetchWithCookie<{ beaming_prod_id: number }>(
-      apiRoutesPortalMasters.BEAMING_PROD_CREATE,
+    setSaving(true);
+    const { data, error } = await fetchWithCookie<{ message: string }>(
+      apiRoutesPortalMasters.BEAMING_PROD_DOC_SAVE,
       "POST",
-      body,
+      parsed.data,
     );
-    return { id: data?.beaming_prod_id ?? null, error: error ?? null };
-  };
-
-  const markRowSaved = useCallback((index: number, id: number | null) => {
-    setRows((prev) =>
-      prev.map((row, j) =>
-        j === index ? { ...row, saved_id: id ?? row.saved_id, dirty: false } : row,
-      ),
-    );
-  }, []);
-
-  const handleSaveRow = async (index: number) => {
-    setSaving(true);
-    try {
-      const { id, error } = await saveRowRequest(rows[index]);
-      if (error) throw new Error(`Row ${index + 1}: ${error}`);
-      markRowSaved(index, id);
-      onSaved?.(`Row ${index + 1} saved`);
-    } catch (err: unknown) {
-      notifyError(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
+    setSaving(false);
+    if (error || !data) {
+      setError(error || "Save failed");
+      return;
+    }
+    onSaved(data.message);
+    if (editDoc) {
+      setReload((n) => n + 1);
+    } else {
+      // Ready for the next machine of the same period and shift.
+      clearEntry();
+      setMachineId(null);
     }
   };
 
-  const handleSaveAll = async () => {
+  const handleDelete = async () => {
+    if (docParams === null || !window.confirm("Delete this whole machine entry?")) return;
     setSaving(true);
-    try {
-      let savedCount = 0;
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        if (isRowBlank(r) || isRowSavedClean(r)) continue;
-        const { id, error } = await saveRowRequest(r);
-        // Rows saved before the failing one keep their "Saved" state.
-        if (error) throw new Error(`Row ${i + 1}: ${error}`);
-        markRowSaved(i, id);
-        savedCount += 1;
-      }
-      if (savedCount > 0) {
-        onSaved?.(savedCount === 1 ? "1 row saved" : `${savedCount} rows saved`);
-      }
-    } catch (err: unknown) {
-      notifyError(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
+    const { data, error } = await fetchWithCookie<{ message: string }>(
+      `${apiRoutesPortalMasters.BEAMING_PROD_DOC_DELETE}?${docParams}`,
+      "DELETE",
+    );
+    setSaving(false);
+    if (error || !data) {
+      setError(error || "Delete failed");
+      return;
+    }
+    onSaved(data.message);
+    onClose();
+  };
+
+  /** Throw away what was keyed: back to the saved figures, or to an empty entry. */
+  const handleCancel = () => {
+    if (isSaved) {
+      setReload((n) => n + 1);
+    } else {
+      clearEntry();
+      setMachineId(null);
     }
   };
 
-  const title = isEdit ? "Edit Beaming Production" : "Create Beaming Production";
+  const usedQualities = new Set(rows.map((r) => r.quality?.value));
+  const busy = loading || saving;
 
   return (
     <>
-      <Dialog
-        open={open}
-        onClose={onClose}
-        {...fullScreenBesideSidebar}
-      >
-        <DialogTitle
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            pb: 1,
-          }}
-        >
+      <Dialog open onClose={onClose} {...fullScreenBesideSidebar}>
+        <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pb: 1 }}>
           <Typography variant="h6" component="span">
-            {title}
+            Prod - Beaming{isSaved ? " (Edit)" : ""}
           </Typography>
           <IconButton onClick={onClose} size="small" aria-label="Close dialog">
             <X size={20} />
@@ -371,61 +332,105 @@ export default function CreateBeamProductionPage({
         </DialogTitle>
 
         <DialogContent dividers>
-          {loading ? (
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                minHeight: 200,
-              }}
-            >
-              <CircularProgress />
-            </Box>
-          ) : (
-            <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2, ...entryGridCellColorsSx }}>
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
-                  gap: 2,
+          <Box
+            sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 1.5, ...entryGridCellColorsSx, ...compactFieldsSx }}
+            onKeyDown={handleGridEnterKey}
+          >
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "2fr 1fr 1fr 1fr" }, gap: 1.25 }}>
+              <ReadOnlyField label="Company" value={selectedCompany?.co_name ?? ""} />
+              <Autocomplete
+                autoHighlight
+                disableClearable
+                options={setup.periods}
+                value={setup.periods.find((p) => p.value === prodDate) ?? (null as unknown as Option)}
+                onChange={(_, v) => {
+                  leaveDoc();
+                  setProdDate(v.value);
+                }}
+                getOptionKey={(o) => o.value}
+                isOptionEqualToValue={(o, v) => o.value === v.value}
+                size="small"
+                sx={pickFieldSx}
+                renderInput={(params) => <TextField {...params} label="Period" />}
+              />
+              <ReadOnlyField label="F/N E. Date" value={ddmmyyyy(prodDate)} />
+              <TextField
+                select
+                size="small"
+                label="W. Shift"
+                value={setup.shifts.some((s) => s.value === shift) ? shift : ""}
+                onChange={(e) => {
+                  leaveDoc();
+                  setShift(e.target.value);
                 }}
               >
-                <TextField
-                  type="date"
-                  size="small"
-                  label="Production Date"
-                  value={prodDate}
-                  onChange={(e) => {
-                    setProdDate(e.target.value);
-                    markSavedRowsDirty();
+                {setup.shifts.map((o) => (
+                  <MenuItem key={o.value} value={o.value}>
+                    {o.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <ReadOnlyField label="Location" value={branchName} />
+              <ReadOnlyField label="Department" value={DEPARTMENT} />
+            </Box>
+
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "240px minmax(0, 1fr)" },
+                gap: 2,
+                alignItems: "start",
+              }}
+            >
+              <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.25 }}>
+                <Autocomplete
+                  autoHighlight
+                  options={setup.machines}
+                  value={setup.machines.find((m) => Number(m.value) === machineId) ?? null}
+                  onChange={(_, v) => {
+                    leaveDoc();
+                    setMachineId(v ? Number(v.value) : null);
                   }}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  required
+                  isOptionEqualToValue={(o, v) => o.value === v.value}
+                  size="small"
+                  sx={{ ...pickFieldSx, gridColumn: "1 / -1" }}
+                  renderInput={(params) => <TextField {...params} label="Machine" />}
                 />
                 <TextField
-                  select
+                  type="number"
                   size="small"
-                  label="Spell / Shift"
-                  value={shift}
-                  onChange={(e) => {
-                    setShift(e.target.value);
-                    markSavedRowsDirty();
-                  }}
-                >
-                  {shifts.map((o) => (
-                    <MenuItem key={o.value} value={o.value}>
-                      {o.label}
-                    </MenuItem>
-                  ))}
-                </TextField>
+                  label="Mach. HR"
+                  value={machHrs}
+                  onChange={(e) => setMachHrs(e.target.value)}
+                  slotProps={{ htmlInput: { step: "any", min: 0, style: { textAlign: "right" } } }}
+                />
+                <ReadOnlyField numeric label="Div. HR" value={fixed(totals.divHrs, 2)} />
+                <TextField
+                  type="number"
+                  size="small"
+                  label="Lost HR"
+                  value={lostHrs}
+                  onChange={(e) => setLostHrs(e.target.value)}
+                  slotProps={{ htmlInput: { step: "any", min: 0, style: { textAlign: "right" } } }}
+                />
+                <ReadOnlyField numeric label="Prod." value={fixed(totals.prod, 2)} />
+                <ReadOnlyField numeric label="Eff. HR" value={fixed(totals.effHrs, 2)} />
+                <ReadOnlyField numeric label="Prod. Value" value={fixed(totals.prodValue, 2)} />
+                <ReadOnlyField numeric label="L.HR Value" value={d ? fixed(d.lostValue, 2) : ""} />
+                <ReadOnlyField numeric label="Total Value" value={d ? fixed(d.totalValue, 2) : ""} />
+                <ReadOnlyField numeric label="KAV" value={d ? fixed(d.kav, 6) : ""} />
+                <ReadOnlyField numeric label="Rate1" value={d ? fixed(d.rate1, 6) : ""} />
+                <Box />
+                <ReadOnlyField numeric label="Rate2" value={d ? fixed(d.rate2, 6) : ""} />
+                <Box />
+                <ReadOnlyField numeric label="Rate3" value={d ? fixed(d.rate3, 6) : ""} />
               </Box>
 
-              <TableContainer sx={{ overflowX: "auto" }} onKeyDown={handleGridEnterKey}>
+              <TableContainer sx={{ overflowX: "auto" }}>
                 <Table
                   size="small"
                   sx={{
-                    minWidth: 900,
+                    minWidth: 520,
                     border: "1px solid",
                     borderColor: "divider",
                     borderCollapse: "collapse",
@@ -434,71 +439,47 @@ export default function CreateBeamProductionPage({
                 >
                   <TableHead>
                     <TableRow>
-                      <TableCell sx={{ ...headCellSx, width: 36 }}>#</TableCell>
-                      <TableCell sx={{ ...headCellSx, minWidth: 170 }}>MC No.</TableCell>
-                      <TableCell sx={{ ...headCellSx, minWidth: 230 }}>Q-Code / Quality</TableCell>
-                      <TableCell align="right" sx={{ ...headCellSx, minWidth: 90 }}>
-                        Rate
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...headCellSx, minWidth: 110 }}>
-                        Prod KG/YDS
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...headCellSx, minWidth: 90 }}>
-                        WK Hrs
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...headCellSx, minWidth: 90 }}>
-                        Lost Hrs
-                      </TableCell>
-                      <TableCell align="right" sx={{ ...headCellSx, minWidth: 90 }}>
-                        Div Hrs
-                      </TableCell>
-                      <TableCell align="center" sx={{ ...headCellSx, width: 110 }}>
-                        Save
-                      </TableCell>
+                      <TableCell sx={{ ...headCellSx, width: 44 }}>SlNo</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: 105 }}>Q. Code</TableCell>
+                      <TableCell sx={headCellSx}>Q. Name</TableCell>
+                      <TableCell align="right" sx={{ ...headCellSx, width: 105 }}>Prod_KG</TableCell>
+                      <TableCell align="right" sx={{ ...headCellSx, width: 80 }}>Rate</TableCell>
+                      <TableCell align="right" sx={{ ...headCellSx, width: 75 }}>Amt</TableCell>
+                      <TableCell sx={{ ...headCellSx, width: 46 }} />
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {rows.map((r, i) => {
-                      const quality = r.quality_id === "" ? undefined : qualityById.get(r.quality_id);
-                      const wk = Number(r.wk_hrs);
-                      // ponytail: divisible hrs = wk hrs * 3, mirrored from the DB generated column
-                      const divHrs =
-                        r.wk_hrs.trim() !== "" && Number.isFinite(wk) && wk >= 0 ? wk * 3 : null;
+                      const rate = r.quality?.quality_rate ?? null;
                       return (
                         <TableRow key={`beam-row-${i}`}>
                           <TableCell sx={cellSx}>{i + 1}</TableCell>
                           <TableCell sx={cellSx}>
-                            <Autocomplete
+                            <Autocomplete<QualityOption>
                               autoHighlight
-                              options={machines}
-                              getOptionLabel={(opt) => opt.label}
-                              value={r.machine_id === "" ? null : machineById.get(r.machine_id) ?? null}
-                              onChange={(_, newVal) =>
-                                setRowField(i, "machine_id", newVal ? Number(newVal.value) : "")
-                              }
-                              isOptionEqualToValue={(opt, val) => opt.value === val.value}
-                              size="small"
-                              renderInput={(params) => (
-                                <TextField
-                                  {...params}
-                                  variant="standard"
-                                  placeholder="MC No."
-                                  InputProps={{ ...params.InputProps, disableUnderline: true }}
-                                />
+                              options={setup.qualities}
+                              value={r.quality}
+                              onChange={(_, v) => setRow(i, { quality: v })}
+                              getOptionDisabled={(o) => o.value !== r.quality?.value && usedQualities.has(o.value)}
+                              // The cell shows the code alone; the list is searched by code or name.
+                              getOptionLabel={(o) => o.quality_code ?? ""}
+                              filterOptions={(options, { inputValue }) => {
+                                const q = inputValue.trim().toLowerCase();
+                                return options.filter((o) => o.label.toLowerCase().includes(q));
+                              }}
+                              renderOption={(props, o) => (
+                                <li {...props} key={o.value}>
+                                  {o.label}
+                                </li>
                               )}
-                            />
-                          </TableCell>
-                          <TableCell sx={cellSx}>
-                            <Autocomplete
-                              autoHighlight
-                              options={qualities}
-                              getOptionLabel={(opt) => opt.label}
-                              value={r.quality_id === "" ? null : qualityById.get(r.quality_id) ?? null}
-                              onChange={(_, newVal) =>
-                                setRowField(i, "quality_id", newVal ? Number(newVal.value) : "")
-                              }
-                              isOptionEqualToValue={(opt, val) => opt.value === val.value}
+                              isOptionEqualToValue={(o, v) => o.value === v.value}
                               size="small"
+                              // No clear icon (the row has its own delete): its space would cut off the code.
+                              sx={{
+                                "& .MuiAutocomplete-clearIndicator": { display: "none" },
+                                "& .MuiInputBase-root": { paddingRight: "24px !important" },
+                              }}
+                              slotProps={{ popper: { style: { width: 320 }, placement: "bottom-start" } }}
                               renderInput={(params) => (
                                 <TextField
                                   {...params}
@@ -509,10 +490,8 @@ export default function CreateBeamProductionPage({
                               )}
                             />
                           </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {fmtNum(quality?.quality_rate ?? null)}
-                            </Typography>
+                          <TableCell sx={{ ...cellSx, backgroundColor: pickCellBg }}>
+                            {r.quality?.quality_desc ?? ""}
                           </TableCell>
                           <TableCell align="right" sx={cellSx}>
                             <TextField
@@ -520,95 +499,35 @@ export default function CreateBeamProductionPage({
                               size="small"
                               variant="standard"
                               value={r.prod_qty}
-                              onChange={(e) => setRowField(i, "prod_qty", e.target.value)}
+                              onChange={(e) => setRow(i, { prod_qty: e.target.value })}
                               InputProps={{ disableUnderline: true }}
                               inputProps={{
                                 step: "any",
                                 min: 0,
-                                "aria-label": `Row ${i + 1} prod qty`,
-                                style: { textAlign: "right" },
+                                "aria-label": `Line ${i + 1} production`,
+                                style: { textAlign: "right", fontWeight: 600 },
                               }}
-                              sx={{ width: 92 }}
                             />
                           </TableCell>
                           <TableCell align="right" sx={cellSx}>
-                            <TextField
-                              type="number"
-                              size="small"
-                              variant="standard"
-                              placeholder="—"
-                              value={r.wk_hrs}
-                              onChange={(e) => setRowField(i, "wk_hrs", e.target.value)}
-                              InputProps={{ disableUnderline: true }}
-                              inputProps={{
-                                step: "any",
-                                min: 0,
-                                "aria-label": `Row ${i + 1} work hrs`,
-                                style: { textAlign: "right" },
-                              }}
-                              sx={{ width: 76 }}
-                            />
+                            {rate?.toFixed(6) ?? ""}
                           </TableCell>
                           <TableCell align="right" sx={cellSx}>
-                            <TextField
-                              type="number"
-                              size="small"
-                              variant="standard"
-                              placeholder="—"
-                              value={r.lost_hrs}
-                              onChange={(e) => setRowField(i, "lost_hrs", e.target.value)}
-                              InputProps={{ disableUnderline: true }}
-                              inputProps={{
-                                step: "any",
-                                min: 0,
-                                "aria-label": `Row ${i + 1} lost hrs`,
-                                style: { textAlign: "right" },
-                              }}
-                              sx={{ width: 76 }}
-                            />
+                            {rate != null && r.prod_qty.trim() !== ""
+                              ? fixed(lineValue(Number(r.prod_qty) || 0, rate), 2)
+                              : ""}
                           </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {fmtNum(divHrs)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="center" sx={{ ...cellSx, whiteSpace: "nowrap" }}>
-                            {isRowSavedClean(r) ? (
-                              <Chip size="small" color="success" label="Saved" />
-                            ) : (
-                              <Tooltip title={`Save row ${i + 1}`}>
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    color="primary"
-                                    disabled={!rowSaveable(r) || saving}
-                                    onClick={() => void handleSaveRow(i)}
-                                    aria-label={`Save row ${i + 1}`}
-                                  >
-                                    <SaveIcon size={16} />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
+                          <TableCell align="center" sx={cellSx}>
+                            {!isBlank(r) && (
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() => removeRow(i)}
+                                aria-label={`Remove line ${i + 1}`}
+                              >
+                                <DeleteIcon size={16} />
+                              </IconButton>
                             )}
-                            <Tooltip
-                              title={
-                                r.saved_id != null
-                                  ? "Already saved — cannot remove here"
-                                  : "Remove row"
-                              }
-                            >
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  disabled={rows.length <= 1 || r.saved_id != null}
-                                  onClick={() => removeRow(i)}
-                                  aria-label={`Remove row ${i + 1}`}
-                                >
-                                  <DeleteIcon size={16} />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
                           </TableCell>
                         </TableRow>
                       );
@@ -616,35 +535,36 @@ export default function CreateBeamProductionPage({
                   </TableBody>
                 </Table>
               </TableContainer>
-
-              <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
-                <Button onClick={onClose}>Close</Button>
-                <Button
-                  variant="contained"
-                  startIcon={<SaveIcon size={18} />}
-                  onClick={handleSaveAll}
-                  disabled={!canSaveAll || saving}
-                >
-                  {saving ? "Saving..." : "Save All"}
-                </Button>
-              </Box>
             </Box>
-          )}
+
+            <Box sx={{ display: "flex", gap: 1 }}>
+              <Button variant="contained" startIcon={<SaveIcon size={18} />} onClick={handleSave} disabled={busy}>
+                {saving ? "Saving..." : "Save"}
+              </Button>
+              <Button variant="outlined" onClick={handleCancel} disabled={busy}>
+                Cancel
+              </Button>
+              {isSaved && (
+                <Button color="error" onClick={handleDelete} disabled={busy}>
+                  Delete
+                </Button>
+              )}
+              <Button variant="outlined" onClick={onClose} sx={{ ml: "auto" }}>
+                Close
+              </Button>
+            </Box>
+          </Box>
         </DialogContent>
       </Dialog>
 
       <Snackbar
-        open={snackbar.open}
-        autoHideDuration={4000}
-        onClose={() => setSnackbar((s) => ({ ...s, open: false }))}
+        open={error !== ""}
+        autoHideDuration={5000}
+        onClose={() => setError("")}
         anchorOrigin={{ vertical: "top", horizontal: "center" }}
       >
-        <Alert
-          severity={snackbar.severity}
-          onClose={() => setSnackbar((s) => ({ ...s, open: false }))}
-          sx={{ width: "100%" }}
-        >
-          {snackbar.message}
+        <Alert severity="error" onClose={() => setError("")} sx={{ width: "100%" }}>
+          {error}
         </Alert>
       </Snackbar>
     </>

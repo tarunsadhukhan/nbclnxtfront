@@ -7,15 +7,14 @@ import { apiRoutesPortalMasters } from "@/utils/api";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import CreateBeamProductionPage from "./CreateBeamProductionPage";
-import type { BeamingProdRow } from "./types";
+import type { BeamingDocKey, BeamingProdRow } from "./types";
 
 /**
- * Beaming Production — daily per-machine production entries for the beaming
- * department (table beaming_production). Each row records the machine, date,
- * shift, quality and production qty; the rate comes from the wages quality
- * master and the amount (rate x qty) is computed by the database. Work/lost/
- * divisible hours are keyed on the machine+shift group row, as on the mill
- * sheet. Scoped by the sidebar company/branch selection.
+ * Beaming Production — per-machine fortnight entries for the beaming department
+ * (table beaming_production), one row per quality line. Editing any line opens
+ * the whole document (fortnight + shift + machine) it belongs to, as on the
+ * legacy "Prod - Beaming" screen. The machine's hours show on the document's
+ * first line only. Scoped by the sidebar company/branch selection.
  */
 export default function BeamProductionPage() {
   const { selectedCompany, selectedBranches } = useSidebarContext();
@@ -31,7 +30,7 @@ export default function BeamProductionPage() {
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<number | undefined>(undefined);
+  const [editDoc, setEditDoc] = useState<BeamingDocKey | undefined>(undefined);
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
     message: string;
@@ -74,18 +73,18 @@ export default function BeamProductionPage() {
   }, [fetchEntries]);
 
   const handleCreate = useCallback(() => {
-    setSelectedId(undefined);
+    setEditDoc(undefined);
     setDialogOpen(true);
   }, []);
 
   const handleEdit = useCallback((row: BeamingProdRow) => {
-    setSelectedId(row.beaming_prod_id);
+    setEditDoc({ prod_date: row.prod_date.slice(0, 10), shift: row.shift, machine_id: row.machine_id });
     setDialogOpen(true);
   }, []);
 
   const handleDialogClose = useCallback(() => {
     setDialogOpen(false);
-    setSelectedId(undefined);
+    setEditDoc(undefined);
   }, []);
 
   const handleSaved = useCallback(
@@ -98,7 +97,7 @@ export default function BeamProductionPage() {
 
   const columns = useMemo<GridColDef<BeamingProdRow>[]>(
     () => [
-      { field: "prod_date", headerName: "DATE", width: 105 },
+      { field: "prod_date", headerName: "F/N E. DATE", width: 105 },
       { field: "shift", headerName: "SHIFT", width: 70 },
       { field: "machine_name", headerName: "MC NO.", width: 100 },
       { field: "quality_code", headerName: "Q-CODE", width: 85 },
@@ -142,12 +141,9 @@ export default function BeamProductionPage() {
       createAction={{ label: "Create Entry", onClick: handleCreate }}
       onEdit={handleEdit}
     >
-      <CreateBeamProductionPage
-        open={dialogOpen}
-        onClose={handleDialogClose}
-        onSaved={handleSaved}
-        editId={selectedId}
-      />
+      {dialogOpen && (
+        <CreateBeamProductionPage onClose={handleDialogClose} onSaved={handleSaved} editDoc={editDoc} />
+      )}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}

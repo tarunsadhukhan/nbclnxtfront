@@ -969,11 +969,9 @@ const apiRoutesPortalMasters = {
     // Beaming Production (beaming_production) — rate resolved from the wages quality master
     BEAMING_PROD_SETUP: `${API_URL}/production/beaming_prod_setup`,
     BEAMING_PROD_TABLE: `${API_URL}/production/get_beaming_prod_table`,
-    BEAMING_PROD_BY_ID: `${API_URL}/production/get_beaming_prod_by_id`,
-    BEAMING_PROD_CREATE: `${API_URL}/production/beaming_prod_create`,
-    BEAMING_PROD_EDIT: `${API_URL}/production/beaming_prod_edit`,
-    BEAMING_PROD_DELETE: `${API_URL}/production/beaming_prod_delete`,
-    BEAMING_PROD_BULK_CREATE: `${API_URL}/production/beaming_prod_bulk_create`,
+    BEAMING_PROD_DOC: `${API_URL}/production/beaming_prod_doc`,
+    BEAMING_PROD_DOC_SAVE: `${API_URL}/production/beaming_prod_doc_save`,
+    BEAMING_PROD_DOC_DELETE: `${API_URL}/production/beaming_prod_doc_delete`,
 
     // Press Production (press_production) — rate resolved from the wages quality master
     PRESS_PROD_SETUP: `${API_URL}/production/press_prod_setup`,
