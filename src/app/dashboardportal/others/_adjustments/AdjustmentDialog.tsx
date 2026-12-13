@@ -111,6 +111,7 @@ export default function AdjustmentDialog({ kind, title, open, onClose, onSaved, 
   // Key of the document as saved — the backend deletes it when the header changes.
   const [orig, setOrig] = useState<{ fne_date: string; dept_code: string; wshift: string } | null>(null);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
   useEffect(() => {
     if (!open || coId == null) return;
@@ -140,44 +141,83 @@ export default function AdjustmentDialog({ kind, title, open, onClose, onSaved, 
     };
   }, [open, coId, branchId, editDoc]);
 
+  type DocKey = { fne_date: string; dept_code: string; wshift: string };
+  type DocResponse = { data: AdjDocLine[]; period_id: number | null };
+
+  /** Fetch one document's lines (empty data = no such document). */
+  const fetchDoc = useCallback(
+    async (doc: DocKey): Promise<DocResponse> => {
+      const params = new URLSearchParams({ branch_id: String(branchId), ...doc });
+      const { data, error } = await fetchWithCookie<DocResponse>(
+        `${apiRoutesPortalMasters.PAY_ADJ_DOC}/${kind}?${params}`,
+        "GET",
+      );
+      if (error || !data) throw new Error(error || "Failed to load document");
+      return data;
+    },
+    [kind, branchId],
+  );
+
+  /** Put a fetched document into the form — the dialog is in edit mode from here on. */
+  const applyDoc = useCallback((doc: DocKey, data: DocResponse) => {
+    setPeriodId(data.period_id != null ? String(data.period_id) : "");
+    setDeptCode(doc.dept_code);
+    setWshift(doc.wshift);
+    setOrig(doc);
+    setRows([
+      ...data.data.map((l) => ({
+        eb_id: l.eb_id ?? ("" as const),
+        adj_hr: String(l.adj_hr ?? ""),
+        adj_amt: l.adj_amt != null ? String(l.adj_amt) : "",
+        adj_day: l.adj_day,
+        adj_bs: l.adj_bs,
+        adj_da: l.adj_da,
+      })),
+      blankRow(),
+    ]);
+  }, []);
+
   const loadDoc = useCallback(
-    async (doc: { fne_date: string; dept_code: string; wshift: string }) => {
+    async (doc: DocKey) => {
       if (branchId == null) return;
       setLoading(true);
       try {
-        const params = new URLSearchParams({ branch_id: String(branchId), ...doc });
-        const { data, error } = await fetchWithCookie<{ data: AdjDocLine[]; period_id: number | null }>(
-          `${apiRoutesPortalMasters.PAY_ADJ_DOC}/${kind}?${params}`,
-          "GET",
-        );
-        if (error || !data) throw new Error(error || "Failed to load document");
-        setPeriodId(data.period_id != null ? String(data.period_id) : "");
-        setDeptCode(doc.dept_code);
-        setWshift(doc.wshift);
-        setOrig(doc);
-        setRows([
-          ...data.data.map((l) => ({
-            eb_id: l.eb_id ?? ("" as const),
-            adj_hr: String(l.adj_hr ?? ""),
-            adj_amt: l.adj_amt != null ? String(l.adj_amt) : "",
-            adj_day: l.adj_day,
-            adj_bs: l.adj_bs,
-            adj_da: l.adj_da,
-          })),
-          blankRow(),
-        ]);
+        applyDoc(doc, await fetchDoc(doc));
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Error loading document");
       } finally {
         setLoading(false);
       }
     },
-    [kind, branchId],
+    [branchId, fetchDoc, applyDoc],
   );
+
+  // Create mode: once pay period + department + shift are all picked, an existing
+  // document with that key is opened for editing instead of being silently replaced.
+  const periodToDate = setup.periods.find((p) => p.value === periodId)?.to_date ?? null;
+  useEffect(() => {
+    if (!open || orig || branchId == null || !periodToDate || !deptCode || !wshift) return;
+    const doc: DocKey = { fne_date: periodToDate, dept_code: deptCode, wshift };
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await fetchDoc(doc);
+        if (cancelled || data.data.length === 0) return;
+        applyDoc(doc, data);
+        setInfo("An entry already exists for this period, department and shift — opened for editing.");
+      } catch (err: unknown) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Error loading document");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, orig, branchId, periodToDate, deptCode, wshift, fetchDoc, applyDoc]);
 
   useEffect(() => {
     if (!open) return;
     setError("");
+    setInfo("");
     if (editDoc) {
       void loadDoc({ fne_date: editDoc.fne_date, dept_code: editDoc.dept_code, wshift: editDoc.wshift });
     } else {
@@ -507,6 +547,17 @@ export default function AdjustmentDialog({ kind, title, open, onClose, onSaved, 
       >
         <Alert severity="error" onClose={() => setError("")} sx={{ width: "100%" }}>
           {error}
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={info !== ""}
+        autoHideDuration={4000}
+        onClose={() => setInfo("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+      >
+        <Alert severity="info" onClose={() => setInfo("")} sx={{ width: "100%" }}>
+          {info}
         </Alert>
       </Snackbar>
     </>
