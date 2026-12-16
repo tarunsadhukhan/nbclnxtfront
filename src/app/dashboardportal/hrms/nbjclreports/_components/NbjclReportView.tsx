@@ -7,6 +7,7 @@ import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
 import { numCol } from "@/components/reports/ReportGrid";
 import { useReportBranches } from "@/components/reports/useReportBranches";
 import { yesterdayIso } from "@/components/reports/reportDates";
+import type { ReportColumnGroup } from "@/components/reports/columnGroups";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import type { PayslipLayout } from "./winsomePayslipPdf";
 import type {
@@ -40,11 +41,25 @@ function defaultPeriod(span: NbjclReportMeta["span"]): { from: string; to: strin
 }
 
 const toGridColumns = (cols: NbjclReportColumn[]): GridColDef<NbjclReportRow>[] =>
-  cols.map((c) =>
-    c.type === "number"
-      ? numCol<NbjclReportRow>(c.field, c.headerName, c.width)
-      : { field: c.field, headerName: c.headerName, width: c.width, sortable: false },
-  );
+  cols.map((c) => {
+    const col: GridColDef<NbjclReportRow> =
+      c.type === "number"
+        ? numCol<NbjclReportRow>(c.field, c.headerName, c.width, c.decimals ?? 2)
+        : { field: c.field, headerName: c.headerName, width: c.width, sortable: false };
+    return c.align ? { ...col, align: c.align, headerAlign: c.align } : col;
+  });
+
+/** Adjacent columns sharing a `group` -> one merged heading above them. */
+const toColumnGroups = (cols: NbjclReportColumn[]): ReportColumnGroup[] => {
+  const groups: ReportColumnGroup[] = [];
+  let prev: string | undefined;
+  for (const c of cols) {
+    if (c.group && c.group === prev) groups[groups.length - 1].fields.push(c.field);
+    else if (c.group) groups.push({ headerName: c.group, fields: [c.field] });
+    prev = c.group;
+  }
+  return groups;
+};
 
 interface NbjclReportViewProps {
   /** Report key the setup is keyed by (attendance: "<report>", other groups: "<group>/<report>"). */
@@ -76,6 +91,7 @@ export default function NbjclReportView({
   const [setup, setSetup] = useState<Record<string, NbjclReportMeta> | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [columns, setColumns] = useState<GridColDef<NbjclReportRow>[]>([]);
+  const [columnGroups, setColumnGroups] = useState<ReportColumnGroup[]>([]);
   const [rowCount, setRowCount] = useState(0);
   const [download, setDownload] = useState<NbjclReportDownload | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -93,6 +109,7 @@ export default function NbjclReportView({
       setDownload(null);
       const res = await loadReport({ report: reportKey, branchId: f.branchId, dateFrom: f.dateFrom, dateTo: f.dateTo, extra: f.extra });
       setColumns(toGridColumns(res.columns));
+      setColumnGroups(toColumnGroups(res.columns));
       setRowCount(res.data.length);
       setDownload(res.download ?? null);
       setLoaded({ f, rows: res.data });
@@ -173,6 +190,8 @@ export default function NbjclReportView({
         exportName={reportKey.replace("/", "-")}
         scroll={rowCount <= SCROLL_ROW_LIMIT}
         onExportPdf={slipLayout ? exportSlipsPdf : undefined}
+        columnGroups={columnGroups}
+        excelOptions={meta.fill_page ? { fillPage: true } : undefined}
       />
     </>
   );

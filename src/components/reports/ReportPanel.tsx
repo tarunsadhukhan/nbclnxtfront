@@ -20,6 +20,8 @@ import ReportGrid from "./ReportGrid";
 import { exportRowsToExcel } from "./exportExcel";
 import { exportRowsToPdf } from "./exportPdf";
 import type { BranchOption } from "./types";
+import type { ReportColumnGroup } from "./columnGroups";
+import type { ReportSheetOptions } from "./exportExcel";
 
 /** The filter values handed to the fetcher when the user submits (branch is
  * always set — the fetcher only runs once a branch is selected). */
@@ -63,6 +65,10 @@ interface ReportPanelProps<TRow extends GridValidRowModel> {
   scroll?: boolean;
   /** Replaces the generic grid PDF on "Export to PDF" (e.g. pay slips drawn in their legacy layout). */
   onExportPdf?: () => Promise<void>;
+  /** Headings merged above adjacent columns, in the grid and both exports. */
+  columnGroups?: ReportColumnGroup[];
+  /** Print options of the Excel export (e.g. rows stretched to fill the page). */
+  excelOptions?: ReportSheetOptions;
 }
 
 /**
@@ -92,6 +98,8 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
   onRowDoubleClick,
   scroll,
   onExportPdf,
+  columnGroups,
+  excelOptions,
 }: ReportPanelProps<TRow>) {
   // Draft filters — bound to the inputs.
   // The branch is adopted after mount rather than seeded into useState:
@@ -163,9 +171,9 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
     if (format === "pdf" && onExportPdf) {
       await onExportPdf();
     } else if (format === "pdf") {
-      await exportRowsToPdf(columns, rows, exportName, header);
+      await exportRowsToPdf(columns, rows, exportName, header, columnGroups);
     } else {
-      await exportRowsToExcel(columns, rows, exportName, header);
+      await exportRowsToExcel(columns, rows, exportName, header, columnGroups, excelOptions);
     }
   }, [
     dates,
@@ -181,6 +189,8 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
     title,
     pathname,
     onExportPdf,
+    columnGroups,
+    excelOptions,
   ]);
 
   return (
@@ -331,6 +341,7 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
         sortDir={sortDir}
         onRowDoubleClick={onRowDoubleClick}
         scroll={scroll}
+        columnGroups={columnGroups}
       />
     </Box>
   );

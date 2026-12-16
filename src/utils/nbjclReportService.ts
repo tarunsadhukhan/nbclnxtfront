@@ -16,6 +16,8 @@ export interface NbjclReportMeta {
   span: "day" | "fortnight" | "month";
   /** The report's one filter (shift, department or main shift), if it has one. */
   extra: { label: string; options: { value: string; label: string }[] } | null;
+  /** One-page report: the Excel export stretches its rows to fill the A4 landscape page. */
+  fill_page?: boolean;
 }
 
 /** Column of a report, sent with the rows because the date columns depend on the period. */
@@ -24,6 +26,12 @@ export interface NbjclReportColumn {
   headerName: string;
   type: "text" | "number";
   width: number;
+  /** Decimals shown for a number column (default 2). */
+  decimals?: number;
+  /** Horizontal alignment (default: numbers right, text left). */
+  align?: "left" | "center" | "right";
+  /** Heading merged above this column and its neighbours of the same group (e.g. "A SHIFT"). */
+  group?: string;
 }
 
 /** A file a report offers beside its grid (e.g. pay slips for pre-printed stationery). */

@@ -565,6 +565,14 @@ const apiRoutesPortalMasters = {
     // HRMS / Production (labour) report endpoints
     // NBJCL Reports > Attendance Register (base; /setup and /<report key> are appended)
     NBJCL_ATTENDANCE_REGISTER: `${API_URL}/hrmsReports/nbjcl/attendance-register`,
+    HRMS_DASHBOARD_SUMMARY: `${API_URL}/hrmsDashboard/summary`,
+    PRODUCTION_DASHBOARD_SUMMARY: `${API_URL}/productionDashboard/summary`,
+    MASTERS_DASHBOARD: `${API_URL}/mastersDashboard/masters`,
+    HRMS_MASTERS_DASHBOARD: `${API_URL}/mastersDashboard/hrms_masters`,
+    WAGES_DASHBOARD_SUMMARY: `${API_URL}/wagesDashboard/summary`,
+    LOAN_DASHBOARD_SUMMARY: `${API_URL}/loanDashboard/summary`,
+    OTHER_MENUS_DASHBOARD_SUMMARY: `${API_URL}/otherMenusDashboard/summary`,
+    PRODUCTION_MASTERS_DASHBOARD: `${API_URL}/mastersDashboard/production_masters`,
     NBJCL_REPORTS: `${API_URL}/hrmsReports/nbjcl/reports`,
     WINSOME_REPORTS: `${API_URL}/hrmsReports/winsome/reports`,
     ATTENDANCE_SUMMARY_REPORT: `${API_URL}/hrmsReports/attendance-summary`,

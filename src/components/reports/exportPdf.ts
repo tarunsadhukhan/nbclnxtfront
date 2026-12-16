@@ -1,6 +1,7 @@
 import { GridColDef, GridValidRowModel } from "@mui/x-data-grid";
 import { fmtNum, reportTotalLevel } from "./ReportGrid";
 import type { ReportExportHeader } from "./exportExcel";
+import { columnAlign, columnDecimals, reportHeaderBands, type ReportColumnGroup } from "./columnGroups";
 
 /** Summary-row shading per level — same three shades as the grid / sheet. */
 const TOTAL_FILL = {
@@ -19,6 +20,7 @@ export async function exportRowsToPdf<T extends GridValidRowModel>(
   rows: T[],
   fileNamePrefix: string,
   header: ReportExportHeader,
+  columnGroups?: ReportColumnGroup[],
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
   const { autoTable } = await import("jspdf-autotable");
@@ -46,17 +48,28 @@ export async function exportRowsToPdf<T extends GridValidRowModel>(
 
   autoTable(doc, {
     startY: y + 2,
-    head: [columns.map((c) => c.headerName ?? String(c.field))],
+    head: columnGroups?.length
+      ? [
+          reportHeaderBands(columns, columnGroups).map((b) =>
+            b.group
+              ? { content: b.headerName, colSpan: b.span, styles: { halign: "center" as const } }
+              : { content: b.headerName, rowSpan: 2 },
+          ),
+          columns
+            .filter((c) => columnGroups.some((g) => g.fields.includes(String(c.field))))
+            .map((c) => c.headerName ?? String(c.field)),
+        ]
+      : [columns.map((c) => c.headerName ?? String(c.field))],
     body: rows.map((r) =>
       columns.map((c) => {
         const v = (r as Record<string, unknown>)[c.field as string];
-        return c.type === "number" ? fmtNum(v) : String(v ?? "");
+        return c.type === "number" ? fmtNum(v, columnDecimals(c as GridColDef)) : String(v ?? "");
       }),
     ),
     styles: { fontSize: 8, cellPadding: 1.5 },
     headStyles: { fillColor: [12, 60, 96], textColor: 255, fontStyle: "bold" },
     columnStyles: Object.fromEntries(
-      columns.map((c, i) => [i, { halign: c.type === "number" ? "right" : "left" }]),
+      columns.map((c, i) => [i, { halign: columnAlign(c as GridColDef) }]),
     ),
     didParseCell: (data) => {
       if (data.section !== "body") return;

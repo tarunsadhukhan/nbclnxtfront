@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@mui/material";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Menu } from "lucide-react";
@@ -17,6 +17,8 @@ const rail = {
   divider: brand.navy700,
   itemActive: brand.navy700,
   itemHover: "rgba(255,255,255,0.06)",
+  rowHover: "#cfe6ff",
+  rowHoverText: brand.navy900,
   accent: brand.green,
   text: brand.onNavy,
   textStrong: "#ffffff",
@@ -59,9 +61,11 @@ interface TreeNodeProps {
   expanded: number[];
   onToggle: (menuId: number) => void;
   activePath: string;
+  showTip: (row: HTMLElement, text: string) => void;
+  hideTip: () => void;
 }
 
-function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath }: TreeNodeProps) {
+function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, showTip, hideTip }: TreeNodeProps) {
   const kids = childrenOf(menu.menu_id);
   const isOpen = expanded.includes(menu.menu_id);
   const isActive = Boolean(menu.menu_path) && normalisePortalPath(menu.menu_path) === activePath;
@@ -71,6 +75,8 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath }: T
   return (
     <>
       <Box
+        onMouseEnter={(e) => showTip(e.currentTarget, menu.menu_name)}
+        onMouseLeave={hideTip}
         sx={{
           display: "flex",
           alignItems: "center",
@@ -79,7 +85,11 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath }: T
           pl: `${6 + depth * 12}px`,
           position: "relative",
           background: isActive ? rail.itemActive : "transparent",
-          "&:hover": { background: isActive ? rail.itemActive : rail.itemHover },
+          // Light-blue highlight on hover; text, chevron and icon turn dark to stay readable.
+          "&:hover": {
+            background: rail.rowHover,
+            "& button, & button:hover, & .material-symbols-outlined": { color: rail.rowHoverText },
+          },
           // Accent bar marks the current page
           ...(isActive && {
             "&::before": {
@@ -128,7 +138,6 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath }: T
               ? router.push(`/dashboardportal/${menu.menu_path}`)
               : kids.length > 0 && onToggle(menu.menu_id)
           }
-          title={menu.menu_name}
           sx={{
             flex: 1, textAlign: "left",
             px: "4px", py: "3px",
@@ -157,6 +166,8 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath }: T
               expanded={expanded}
               onToggle={onToggle}
               activePath={activePath}
+              showTip={showTip}
+              hideTip={hideTip}
             />
           ))
         : null}
@@ -207,20 +218,82 @@ export default function ClassicSidebar() {
     });
   }, []);
 
+  // Children grouped once per menu list, so each render is a map lookup per node.
+  const childrenByParent = useMemo(() => {
+    const map = new Map<number, MenuItem[]>();
+    for (const m of availableMenus ?? []) {
+      if (m.menu_parent_id == null) continue;
+      const list = map.get(m.menu_parent_id);
+      if (list) list.push(m); else map.set(m.menu_parent_id, [m]);
+    }
+    return map;
+  }, [availableMenus]);
   const childrenOf = useCallback(
-    (parentId: number) => (availableMenus ?? []).filter((m) => m.menu_parent_id === parentId),
+    (parentId: number) => childrenByParent.get(parentId) ?? [],
+    [childrenByParent],
+  );
+
+  // One shared name pop-up for the whole tree, moved by direct DOM writes on
+  // hover. Hovering never re-renders the menu, and clicks stay as fast as before.
+  const tipRef = useRef<HTMLDivElement>(null);
+  const showTip = useCallback((row: HTMLElement, text: string) => {
+    const tip = tipRef.current;
+    if (!tip) return;
+    const r = row.getBoundingClientRect();
+    tip.textContent = text;
+    tip.style.left = `${r.right + 6}px`;
+    tip.style.top = `${r.top + r.height / 2}px`;
+    tip.style.display = "block";
+  }, []);
+  const hideTip = useCallback(() => {
+    if (tipRef.current) tipRef.current.style.display = "none";
+  }, []);
+
+  /** The menu's chain of ids from the top-level section down to the menu itself. */
+  const chainTo = useCallback(
+    (menuId: number | null | undefined): number[] => {
+      const byId = new Map((availableMenus ?? []).map((m) => [m.menu_id, m]));
+      const chain: number[] = [];
+      let cur = menuId == null ? undefined : byId.get(menuId);
+      while (cur && !chain.includes(cur.menu_id)) {
+        chain.unshift(cur.menu_id);
+        cur = cur.menu_parent_id == null ? undefined : byId.get(cur.menu_parent_id);
+      }
+      return chain;
+    },
     [availableMenus],
   );
 
+  // Accordion at every level: opening a menu or submenu collapses every other
+  // branch, so only the path down to the selected menu stays open. Closing a
+  // menu also closes everything beneath it.
   const onToggle = useCallback(
-    (menuId: number) =>
-      setExpandedMenus((prev) =>
-        prev.includes(menuId) ? prev.filter((id) => id !== menuId) : [...prev, menuId],
-      ),
-    [setExpandedMenus],
+    (menuId: number) => {
+      hideTip();
+      setExpandedMenus((prev) => {
+        if (prev.includes(menuId)) {
+          const parentId = (availableMenus ?? []).find((m) => m.menu_id === menuId)?.menu_parent_id;
+          return chainTo(parentId);
+        }
+        return chainTo(menuId);
+      });
+    },
+    [setExpandedMenus, availableMenus, chainTo, hideTip],
   );
 
   const activePath = useMemo(() => normalisePortalPath(pathname), [pathname]);
+
+  // On navigation, collapse everything except the branch holding the current page.
+  useEffect(() => {
+    hideTip();
+    const active = (availableMenus ?? []).find(
+      (m) => Boolean(m.menu_path) && normalisePortalPath(m.menu_path) === activePath,
+    );
+    if (!active) return;
+    const kids = (availableMenus ?? []).some((m) => m.menu_parent_id === active.menu_id);
+    const chain = chainTo(active.menu_id);
+    setExpandedMenus(kids ? chain : chain.slice(0, -1));
+  }, [activePath, availableMenus, chainTo, setExpandedMenus, hideTip]);
 
   const branchLabel = useMemo(() => {
     const picked = (selectedCompany?.branches ?? []).filter((b) => selectedBranches.includes(b.branch_id));
@@ -332,7 +405,22 @@ export default function ClassicSidebar() {
       </Box>
 
       {/* ── Menu tree ────────────────────────────────────────────── */}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", py: "4px" }}>
+      <Box
+        ref={tipRef}
+        role="tooltip"
+        sx={{
+          display: "none", position: "fixed", zIndex: 1500,
+          transform: "translateY(-50%)", pointerEvents: "none",
+          px: "8px", py: "4px", borderRadius: "4px",
+          background: rail.rowHover, color: rail.rowHoverText,
+          fontSize: 12, fontWeight: 500, whiteSpace: "nowrap",
+          boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+        }}
+      />
+
+      {/* Rows move under a still cursor while scrolling, so drop the pop-up;
+          the next row the cursor touches shows its own. */}
+      <Box onScroll={hideTip} sx={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", py: "4px" }}>
         {!mounted ? null : parentMenus.length === 0 ? (
           <Box sx={{ px: "10px", py: "6px", fontSize: 12, color: rail.textMuted }}>(no menus)</Box>
         ) : (
@@ -345,6 +433,8 @@ export default function ClassicSidebar() {
               expanded={expandedMenus ?? []}
               onToggle={onToggle}
               activePath={activePath}
+              showTip={showTip}
+              hideTip={hideTip}
             />
           ))
         )}

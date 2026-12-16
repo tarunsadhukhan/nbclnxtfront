@@ -25,6 +25,13 @@ import {
   showCellTooltip,
   WRAPPED_HEADER_HEIGHT,
 } from "@/components/ui/gridAutoSize";
+import {
+  columnAlign,
+  columnDecimals,
+  reportHeaderBands,
+  toColumnGroupingModel,
+  type ReportColumnGroup,
+} from "./columnGroups";
 
 const NO_ROWS: never[] = [];
 
@@ -49,9 +56,13 @@ interface ReportGridProps<T extends GridValidRowModel> {
    * paged DataGrid — the MIT DataGrid caps pages at 100 rows. Rows are shown
    * in the given order (no column sort). */
   scroll?: boolean;
+  /** Headings merged above adjacent columns (a second header row). */
+  columnGroups?: ReportColumnGroup[];
 }
 
-const TOTAL_ROW_RE = /^(grand\s+total|total|opening\s+balance|closing)$/i;
+// An optional trailing ":" covers labels written like the legacy sheets ("TOTAL :", "Grand Total :").
+const TOTAL_ROW_RE =
+  /^(grand\s+total|sub\s*total|total|monthly\s*&\s*others\s+total|opening\s+balance|closing)\s*:?$/i;
 
 /** Shared summary-row detection — also used by the Excel export so grid and
  * sheet highlight the same rows. */
@@ -71,7 +82,7 @@ export function reportTotalLevel(
 ): "grand" | "group" | "sub" | null {
   if (!isReportTotalRow(row)) return null;
   const lead = row[leadField];
-  if (typeof lead === "string" && /^grand\s+total$/i.test(lead.trim())) {
+  if (typeof lead === "string" && /^grand\s+total\s*:?$/i.test(lead.trim())) {
     return "grand";
   }
   return lead ? "group" : "sub";
@@ -101,6 +112,7 @@ export default function ReportGrid<T extends GridValidRowModel>({
   isTotalRow = isReportTotalRow,
   onRowDoubleClick,
   scroll = false,
+  columnGroups,
 }: ReportGridProps<T>) {
   // Same content-width + hover-tooltip treatment the list grids get. While no branch
   // is selected the previous branch's rows may still be held, so don't size from them.
@@ -144,7 +156,7 @@ export default function ReportGrid<T extends GridValidRowModel>({
       )}
 
       {scroll ? (
-        <ScrollTable rows={rows} columns={columns} getRowId={getRowId} height={height} />
+        <ScrollTable rows={rows} columns={columns} getRowId={getRowId} height={height} columnGroups={columnGroups} />
       ) : (
       <Box onMouseOver={showCellTooltip} sx={{ height, width: "100%" }}>
         <DataGrid
@@ -154,6 +166,7 @@ export default function ReportGrid<T extends GridValidRowModel>({
           getRowHeight={autoRowHeight}
           getEstimatedRowHeight={estimatedRowHeight}
           columnHeaderHeight={WRAPPED_HEADER_HEIGHT}
+          columnGroupingModel={columnGroups?.length ? toColumnGroupingModel(columnGroups) : undefined}
           pageSizeOptions={[25, 50, 100]}
           initialState={{
             pagination: { paginationModel: { page: 0, pageSize: 50 } },
@@ -213,6 +226,7 @@ export default function ReportGrid<T extends GridValidRowModel>({
             },
             "& .MuiDataGrid-cell:last-of-type": { borderRight: "none" },
             "& .MuiDataGrid-cell--textRight": { justifyContent: "flex-end" },
+            "& .MuiDataGrid-cell--textCenter": { justifyContent: "center" },
             "& .report-total-row, & .report-total-row:hover, & .report-total-row.Mui-hovered":
               {
                 backgroundColor: "hsl(var(--table-header))",
@@ -254,17 +268,22 @@ const SCROLL_TOTAL_SX = {
   sub: { bgcolor: "#e7eed3", color: "#29351d" },
 } as const;
 
+/** Height of the group heading row; the column headings below stick under it. */
+const GROUP_ROW_HEIGHT = 34;
+
 /** Unpaged sticky-header table used by `ReportGrid` when `scroll` is set. */
 function ScrollTable<T extends GridValidRowModel>({
   rows,
   columns,
   getRowId,
   height,
+  columnGroups,
 }: {
   rows: T[];
   columns: GridColDef<T>[];
   getRowId: (row: T) => string | number;
   height: number;
+  columnGroups?: ReportColumnGroup[];
 }) {
   const leadField = String(columns[0]?.field ?? "");
   const cellSx = {
@@ -273,30 +292,71 @@ function ScrollTable<T extends GridValidRowModel>({
     py: 0.75,
     "&:last-of-type": { borderRight: "none" },
   };
+  const headSx = {
+    ...cellSx,
+    backgroundColor: "hsl(var(--table-header))",
+    color: "white",
+    fontWeight: 700,
+    borderRightColor: "rgba(255,255,255,0.4)",
+  };
+  const grouped = !!columnGroups?.length;
+  const groupedFields = new Set((columnGroups ?? []).flatMap((g) => g.fields));
   return (
     <TableContainer
       sx={{ maxHeight: height, border: "1px solid", borderColor: "divider" }}
     >
       <Table stickyHeader size="small">
         <TableHead>
-          <TableRow>
-            {columns.map((c) => (
-              <TableCell
-                key={c.field}
-                align={c.type === "number" ? "right" : "left"}
-                sx={{
-                  ...cellSx,
-                  backgroundColor: "hsl(var(--table-header))",
-                  color: "white",
-                  fontWeight: 700,
-                  borderRightColor: "rgba(255,255,255,0.4)",
-                  minWidth: c.minWidth ?? c.width,
-                }}
-              >
-                {c.headerName ?? c.field}
-              </TableCell>
-            ))}
-          </TableRow>
+          {grouped ? (
+            <>
+              <TableRow>
+                {reportHeaderBands(columns, columnGroups ?? []).map((b) => {
+                  const c = columns[b.start];
+                  return (
+                    <TableCell
+                      key={`band-${b.start}`}
+                      colSpan={b.group ? b.span : undefined}
+                      rowSpan={b.group ? undefined : 2}
+                      align={b.group ? "center" : columnAlign(c as GridColDef)}
+                      sx={{
+                        ...headSx,
+                        height: GROUP_ROW_HEIGHT,
+                        borderBottom: b.group ? "1px solid rgba(255,255,255,0.4)" : undefined,
+                        minWidth: b.group ? undefined : c.minWidth ?? c.width,
+                      }}
+                    >
+                      {b.headerName}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+              <TableRow>
+                {columns
+                  .filter((c) => groupedFields.has(String(c.field)))
+                  .map((c) => (
+                    <TableCell
+                      key={c.field}
+                      align={columnAlign(c as GridColDef)}
+                      sx={{ ...headSx, top: GROUP_ROW_HEIGHT, minWidth: c.minWidth ?? c.width }}
+                    >
+                      {c.headerName ?? c.field}
+                    </TableCell>
+                  ))}
+              </TableRow>
+            </>
+          ) : (
+            <TableRow>
+              {columns.map((c) => (
+                <TableCell
+                  key={c.field}
+                  align={columnAlign(c as GridColDef)}
+                  sx={{ ...headSx, minWidth: c.minWidth ?? c.width }}
+                >
+                  {c.headerName ?? c.field}
+                </TableCell>
+              ))}
+            </TableRow>
+          )}
         </TableHead>
         <TableBody>
           {rows.length === 0 ? (
@@ -319,14 +379,14 @@ function ScrollTable<T extends GridValidRowModel>({
                     return (
                       <TableCell
                         key={c.field}
-                        align={c.type === "number" ? "right" : "left"}
+                        align={columnAlign(c as GridColDef)}
                         sx={{
                           ...cellSx,
                           color: "inherit",
                           fontWeight: level ? 700 : undefined,
                         }}
                       >
-                        {c.type === "number" ? fmtNum(v) : String(v ?? "")}
+                        {c.type === "number" ? fmtNum(v, columnDecimals(c)) : String(v ?? "")}
                       </TableCell>
                     );
                   })}
@@ -340,24 +400,28 @@ function ScrollTable<T extends GridValidRowModel>({
   );
 }
 
-/** 2-decimal number formatter shared by the report column defs. */
-export function fmtNum(value: unknown): string {
+/** Number formatter shared by the report column defs (2 decimals unless told otherwise). */
+export function fmtNum(value: unknown, decimals = 2): string {
   if (value == null) return "";
   const n = Number(value);
-  return Number.isFinite(n) ? n.toFixed(2) : "";
+  return Number.isFinite(n) ? n.toFixed(decimals) : "";
 }
 
-/** Helper to build a right-aligned 2-decimal numeric column. */
+/** Helper to build a right-aligned numeric column (2 decimals by default; `decimals` is kept on the
+ * column so the Excel / PDF exports format it the same way). */
 export function numCol<T extends GridValidRowModel>(
   field: string,
   headerName: string,
   width = 120,
+  decimals = 2,
 ): GridColDef<T> {
-  return {
+  const col = {
     field,
     headerName,
     type: "number",
     width,
-    valueFormatter: (value: unknown) => fmtNum(value),
+    valueFormatter: (value: unknown) => fmtNum(value, decimals),
+    decimals,
   };
+  return col as GridColDef<T>;
 }
