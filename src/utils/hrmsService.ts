@@ -655,6 +655,7 @@ export const createLeaveRequest = async (payload: {
   branch_id: string | number;
   eb_id: number;
   leave_type_id: number;
+  pay_period_id?: number;
   leave_from_date: string;
   leave_to_date: string;
   non_working_days: number;
@@ -668,6 +669,7 @@ export const updateLeaveRequest = async (
     branch_id: string | number;
     eb_id: number;
     leave_type_id: number;
+    pay_period_id?: number;
     leave_from_date: string;
     leave_to_date: string;
     non_working_days: number;
@@ -700,12 +702,19 @@ export const rejectLeaveRequest = async (
     payload,
   );
 
+export const fetchLeaveAvailableList = async (branchId: string | number) =>
+  fetchWithCookie(
+    `${apiRoutesPortalMasters.LEAVE_AVAILABLE_LIST}?branch_id=${branchId}`,
+    "GET",
+  );
+
 export const fetchLeaveLedgerByEb = async (
   branchId: string | number,
   ebNo: string,
+  excludeId?: string,
 ) =>
   fetchWithCookie(
-    `${apiRoutesPortalMasters.LEAVE_LEDGER_BY_EB}/${ebNo}?branch_id=${branchId}`,
+    `${apiRoutesPortalMasters.LEAVE_LEDGER_BY_EB}/${ebNo}?branch_id=${branchId}${excludeId ? `&exclude_id=${excludeId}` : ""}`,
     "GET",
   );
 

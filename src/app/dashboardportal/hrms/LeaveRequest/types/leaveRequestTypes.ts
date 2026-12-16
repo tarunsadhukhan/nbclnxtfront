@@ -79,6 +79,9 @@ export interface LeaveRequestHeader {
 export interface LeaveRequestDetail {
   header: LeaveRequestHeader;
   lines: LeaveRequestLine[];
+  /** Days per leave year as saved; empty when the leave type has no balance. */
+  leave_years?: LeaveYearBalance[];
+  pay_period?: LeavePeriod | null;
   approve_button?: boolean;
   reject_button?: boolean;
 }
@@ -96,6 +99,38 @@ export interface LeaveLedgerEntry {
   leaves_per_year: number;
   leaves_taken_this_month?: number;
   leaves_taken_this_year?: number;
+}
+
+/** Balance of one leave year; `taken` is this leave's share of it. */
+export interface LeaveYearBalance {
+  leave_year: number;
+  balance: number;
+  taken?: number;
+}
+
+/** Pay fortnight a paid leave is entered in; the leave has to end by its to_date. */
+export interface LeavePeriod {
+  pay_period_id: number;
+  name: string;
+  from_date: string;
+  to_date: string;
+}
+
+/** A paid leave type whose days are limited by the employee's balance. */
+export interface LeaveEntitlement {
+  leave_type_id: number;
+  years: LeaveYearBalance[];
+}
+
+/** Paid leave still available to an employee; `years` maps leave year to days. */
+export interface LeaveAvailableRow {
+  id: string;
+  eb_no: string;
+  worker_name: string;
+  department: string;
+  leave_type: string;
+  years: Record<string, number>;
+  total: number;
 }
 
 export interface WorkerLookupResult {

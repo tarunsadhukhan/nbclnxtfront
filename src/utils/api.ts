@@ -976,11 +976,9 @@ const apiRoutesPortalMasters = {
     // Press Production (press_production) — rate resolved from the wages quality master
     PRESS_PROD_SETUP: `${API_URL}/production/press_prod_setup`,
     PRESS_PROD_TABLE: `${API_URL}/production/get_press_prod_table`,
-    PRESS_PROD_BY_ID: `${API_URL}/production/get_press_prod_by_id`,
-    PRESS_PROD_CREATE: `${API_URL}/production/press_prod_create`,
-    PRESS_PROD_EDIT: `${API_URL}/production/press_prod_edit`,
-    PRESS_PROD_DELETE: `${API_URL}/production/press_prod_delete`,
-    PRESS_PROD_BULK_CREATE: `${API_URL}/production/press_prod_bulk_create`,
+    PRESS_PROD_DOC: `${API_URL}/production/press_prod_doc`,
+    PRESS_PROD_DOC_SAVE: `${API_URL}/production/press_prod_doc_save`,
+    PRESS_PROD_DOC_DELETE: `${API_URL}/production/press_prod_doc_delete`,
 
     // Weaving Production (weaving_production) — rate resolved from the wages quality master
     WEAVING_PROD_SETUP: `${API_URL}/production/weaving_prod_setup`,
@@ -1034,6 +1032,7 @@ const apiRoutesPortalMasters = {
     LEAVE_REQUEST_APPROVE: `${API_URL}/hrms/leave_request_approve`,
     LEAVE_REQUEST_REJECT: `${API_URL}/hrms/leave_request_reject`,
     LEAVE_LEDGER_BY_EB: `${API_URL}/hrms/leave_ledger`,
+    LEAVE_AVAILABLE_LIST: `${API_URL}/hrms/leave_available_list`,
     WORKER_BY_EB_NO: `${API_URL}/hrms/worker_by_eb_no`,
 
     // ============================================================

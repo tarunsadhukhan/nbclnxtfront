@@ -7,15 +7,13 @@ import { apiRoutesPortalMasters } from "@/utils/api";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import CreatePressProductionPage from "./CreatePressProductionPage";
-import type { PressProdRow } from "./types";
+import type { PressDocKey, PressProdRow } from "./types";
 
 /**
- * Press Production — daily per-machine production entries for the press
- * machines (table press_production). Each row records the machine, date,
- * shift, quality and production pcs; the rate comes from the wages quality
- * master and the amount (rate x qty) is computed by the database. Work/lost/
- * divisible hours are keyed on the machine+shift group row, as on the mill
- * sheet. Scoped by the sidebar company/branch selection.
+ * Press Production — fortnight entries for the press machines (table
+ * press_production), one row per machine + quality line. Editing any line opens
+ * the whole document (fortnight + shift) it belongs to, as on the legacy
+ * "Prod - Press" screen. Scoped by the sidebar company/branch selection.
  */
 export default function PressProductionPage() {
   const { selectedCompany, selectedBranches } = useSidebarContext();
@@ -31,7 +29,7 @@ export default function PressProductionPage() {
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<number | undefined>(undefined);
+  const [editDoc, setEditDoc] = useState<PressDocKey | undefined>(undefined);
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
     message: string;
@@ -74,18 +72,18 @@ export default function PressProductionPage() {
   }, [fetchEntries]);
 
   const handleCreate = useCallback(() => {
-    setSelectedId(undefined);
+    setEditDoc(undefined);
     setDialogOpen(true);
   }, []);
 
   const handleEdit = useCallback((row: PressProdRow) => {
-    setSelectedId(row.press_prod_id);
+    setEditDoc({ prod_date: row.prod_date.slice(0, 10), shift: row.shift });
     setDialogOpen(true);
   }, []);
 
   const handleDialogClose = useCallback(() => {
     setDialogOpen(false);
-    setSelectedId(undefined);
+    setEditDoc(undefined);
   }, []);
 
   const handleSaved = useCallback(
@@ -98,7 +96,7 @@ export default function PressProductionPage() {
 
   const columns = useMemo<GridColDef<PressProdRow>[]>(
     () => [
-      { field: "prod_date", headerName: "DATE", width: 105 },
+      { field: "prod_date", headerName: "F/N E. DATE", width: 105 },
       { field: "shift", headerName: "SHIFT", width: 70 },
       { field: "machine_name", headerName: "MC NO.", width: 100 },
       { field: "quality_code", headerName: "Q-CODE", width: 85 },
@@ -143,12 +141,9 @@ export default function PressProductionPage() {
       createAction={{ label: "Create Entry", onClick: handleCreate }}
       onEdit={handleEdit}
     >
-      <CreatePressProductionPage
-        open={dialogOpen}
-        onClose={handleDialogClose}
-        onSaved={handleSaved}
-        editId={selectedId}
-      />
+      {dialogOpen && (
+        <CreatePressProductionPage onClose={handleDialogClose} onSaved={handleSaved} editDoc={editDoc} />
+      )}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}

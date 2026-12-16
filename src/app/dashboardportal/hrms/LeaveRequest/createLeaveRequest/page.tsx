@@ -27,10 +27,12 @@ import {
   updateLeaveRequest,
 } from "@/utils/hrmsService";
 import LeaveBalancePanel from "./_components/LeaveBalancePanel";
+import LeaveYearGrid from "./_components/LeaveYearGrid";
 import {
   type FormMode,
   useLeaveRequestForm,
 } from "./hooks/useLeaveRequestForm";
+import { allocateLeaveYears } from "./utils/leaveYears";
 import { leaveRequestFormSchema } from "./utils/schema";
 import { STATUS_COLOR, STATUS_LABELS } from "../types/leaveRequestTypes";
 
@@ -66,6 +68,10 @@ function CreateLeaveRequestContent() {
     workerInvalid,
     leaveTypeOptions,
     ledger,
+    entitlements,
+    savedYears,
+    periods,
+    savedPeriod,
     approveButton,
     rejectButton,
     loadingDetail,
@@ -93,6 +99,51 @@ function CreateLeaveRequestContent() {
     [],
   );
 
+  // Actual leave days = inclusive date span minus non-working days. Read-only.
+  const leaveDays = useMemo(() => {
+    const from = new Date(values.leave_from_date);
+    const to = new Date(values.leave_to_date);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+    const spanDays = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
+    const days = spanDays - (values.non_working_days || 0);
+    return days > 0 ? days : 0;
+  }, [values.leave_from_date, values.leave_to_date, values.non_working_days]);
+
+  // Paid leave: days per leave year, oldest first, limited by the balance. View
+  // shows the split as saved. Null for a leave type that has no balance.
+  const leaveYears = useMemo(() => {
+    if (isView) {
+      return savedYears.length
+        ? { years: savedYears, available: 0, exceeded: false }
+        : null;
+    }
+    const entitlement = entitlements.find(
+      (e) => e.leave_type_id === values.leave_type_id,
+    );
+    return entitlement ? allocateLeaveYears(entitlement.years, leaveDays) : null;
+  }, [isView, savedYears, entitlements, values.leave_type_id, leaveDays]);
+
+  // Until a leave type is chosen the employee's paid leave balance is shown as is.
+  const balanceYears =
+    leaveYears?.years ??
+    (values.leave_type_id ? undefined : entitlements[0]?.years);
+
+  // The fortnight a paid leave is entered in; the leave has to end by its end.
+  const periodOptions = useMemo(
+    () =>
+      savedPeriod &&
+      !periods.some((p) => p.pay_period_id === savedPeriod.pay_period_id)
+        ? [savedPeriod, ...periods]
+        : periods,
+    [periods, savedPeriod],
+  );
+  const periodEnd =
+    periodOptions.find((p) => p.pay_period_id === values.pay_period_id)
+      ?.to_date ?? "";
+  const afterPeriod = Boolean(
+    leaveYears && periodEnd && values.leave_to_date > periodEnd,
+  );
+
   const validateAndGetPayload = useCallback((ebId: number) => {
     const parsed = leaveRequestFormSchema.safeParse({ ...values, eb_id: ebId });
     if (!parsed.success) {
@@ -101,16 +152,32 @@ function CreateLeaveRequestContent() {
       showSnack(firstError, "error");
       return null;
     }
+    if (leaveYears && !parsed.data.pay_period_id) {
+      showSnack("Period is required for a paid leave", "error");
+      return null;
+    }
+    if (afterPeriod) {
+      showSnack("To Date cannot be after the end of the period", "error");
+      return null;
+    }
+    if (leaveYears?.exceeded) {
+      showSnack(
+        `Leave days (${leaveDays}) exceed the paid leave balance (${leaveYears.available})`,
+        "error",
+      );
+      return null;
+    }
     return {
       branch_id: parsed.data.branch_id,
       eb_id: parsed.data.eb_id,
       leave_type_id: parsed.data.leave_type_id,
+      pay_period_id: leaveYears ? parsed.data.pay_period_id : undefined,
       leave_from_date: parsed.data.leave_from_date,
       leave_to_date: parsed.data.leave_to_date,
       non_working_days: parsed.data.non_working_days,
       leave_purpose: parsed.data.leave_purpose,
     };
-  }, [values, showSnack]);
+  }, [values, showSnack, leaveYears, leaveDays, afterPeriod]);
 
   const handleSave = useCallback(async () => {
     // Resolve the emp code via API if it hasn't been (e.g. save clicked before
@@ -183,16 +250,6 @@ function CreateLeaveRequestContent() {
     if (mode === "edit") return "Edit Leave Request";
     return "Apply Leave";
   }, [mode]);
-
-  // Actual leave days = inclusive date span minus non-working days. Read-only.
-  const leaveDays = useMemo(() => {
-    const from = new Date(values.leave_from_date);
-    const to = new Date(values.leave_to_date);
-    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
-    const spanDays = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
-    const days = spanDays - (values.non_working_days || 0);
-    return days > 0 ? days : 0;
-  }, [values.leave_from_date, values.leave_to_date, values.non_working_days]);
 
   const leaveDaysInvalid =
     Boolean(values.leave_from_date && values.leave_to_date) && leaveDays <= 0;
@@ -341,6 +398,31 @@ function CreateLeaveRequestContent() {
                 </MenuItem>
               ))}
             </TextField>
+            {leaveYears ? (
+              <TextField
+                select
+                label="Period"
+                size="small"
+                value={values.pay_period_id ? String(values.pay_period_id) : ""}
+                onChange={(e) =>
+                  updateField("pay_period_id", Number(e.target.value))
+                }
+                disabled={isView || !canEdit}
+                helperText={
+                  periodEnd
+                    ? `F/N ends ${periodEnd.split("-").reverse().join("/")}`
+                    : undefined
+                }
+                required
+              >
+                <MenuItem value="">Select period</MenuItem>
+                {periodOptions.map((p) => (
+                  <MenuItem key={p.pay_period_id} value={String(p.pay_period_id)}>
+                    {p.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : null}
             <TextField
               label="From Date"
               type="date"
@@ -358,6 +440,8 @@ function CreateLeaveRequestContent() {
               value={values.leave_to_date}
               onChange={(e) => updateField("leave_to_date", e.target.value)}
               disabled={isView || !canEdit}
+              error={afterPeriod}
+              helperText={afterPeriod ? "After the end of the period" : undefined}
               InputLabelProps={{ shrink: true }}
               required
             />
@@ -379,9 +463,13 @@ function CreateLeaveRequestContent() {
               label="No of Days Leave"
               size="small"
               value={leaveDays}
-              error={leaveDaysInvalid}
+              error={leaveDaysInvalid || Boolean(leaveYears?.exceeded)}
               helperText={
-                leaveDaysInvalid ? "Must be greater than 0" : undefined
+                leaveDaysInvalid
+                  ? "Must be greater than 0"
+                  : leaveYears?.exceeded
+                    ? `Balance is ${leaveYears.available}`
+                    : undefined
               }
               InputProps={{ readOnly: true }}
             />
@@ -400,6 +488,8 @@ function CreateLeaveRequestContent() {
           />
         </Box>
       </Paper>
+
+      {balanceYears ? <LeaveYearGrid years={balanceYears} /> : null}
 
       <LeaveBalancePanel
         ledger={ledger}

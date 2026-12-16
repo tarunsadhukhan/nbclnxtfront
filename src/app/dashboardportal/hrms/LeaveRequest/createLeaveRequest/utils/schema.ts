@@ -6,6 +6,8 @@ export const leaveRequestFormSchema = z
     eb_no: z.string().min(1, "Employee Code is required"),
     eb_id: z.number().int().positive("Lookup an employee before submitting"),
     leave_type_id: z.number().int().positive("Leave Type is required"),
+    /** Pay fortnight; only used, and then required, for a balance-controlled leave. */
+    pay_period_id: z.number().int().min(0),
     leave_from_date: z.string().min(1, "From Date is required"),
     leave_to_date: z.string().min(1, "To Date is required"),
     non_working_days: z

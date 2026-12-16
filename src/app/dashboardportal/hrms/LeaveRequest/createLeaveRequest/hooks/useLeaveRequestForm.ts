@@ -8,9 +8,12 @@ import {
   fetchWorkerByEbNo,
 } from "@/utils/hrmsService";
 import type {
+  LeaveEntitlement,
   LeaveLedgerEntry,
+  LeavePeriod,
   LeaveRequestDetail,
   LeaveTypeOption,
+  LeaveYearBalance,
   WorkerLookupResult,
 } from "../../types/leaveRequestTypes";
 import type { LeaveRequestFormValues } from "../utils/schema";
@@ -24,6 +27,7 @@ const blankValues: LeaveRequestFormValues = {
   eb_no: "",
   eb_id: 0,
   leave_type_id: 0,
+  pay_period_id: 0,
   leave_from_date: "",
   leave_to_date: "",
   non_working_days: 0,
@@ -50,6 +54,10 @@ export function useLeaveRequestForm(params: {
   const [empStatus, setEmpStatus] = useState<number | null>(null);
   const [leaveTypeOptions, setLeaveTypeOptions] = useState<LeaveTypeOption[]>([]);
   const [ledger, setLedger] = useState<LeaveLedgerEntry[]>([]);
+  const [entitlements, setEntitlements] = useState<LeaveEntitlement[]>([]);
+  const [periods, setPeriods] = useState<LeavePeriod[]>([]);
+  const [savedPeriod, setSavedPeriod] = useState<LeavePeriod | null>(null);
+  const [savedYears, setSavedYears] = useState<LeaveYearBalance[]>([]);
   const [approveButton, setApproveButton] = useState(false);
   const [rejectButton, setRejectButton] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -63,6 +71,28 @@ export function useLeaveRequestForm(params: {
     [],
   );
 
+  // Leaves taken and paid leave balances. In edit mode the request's own days
+  // are left out (excludeId), so they count as available.
+  const loadLedger = useCallback(
+    async (branchId: number, ebNo: string, excludeId?: string) => {
+      const { data, error: err } = await fetchLeaveLedgerByEb(
+        branchId,
+        ebNo,
+        excludeId,
+      );
+      if (err || !data) return;
+      const res = data.data as {
+        ledgers?: LeaveLedgerEntry[];
+        entitlements?: LeaveEntitlement[];
+        periods?: LeavePeriod[];
+      };
+      setLedger(res?.ledgers ?? []);
+      setEntitlements(res?.entitlements ?? []);
+      setPeriods(res?.periods ?? []);
+    },
+    [],
+  );
+
   // Editing the emp code invalidates any previously resolved worker so a stale
   // eb_id can never be submitted; onBlur re-runs lookupWorker to re-resolve.
   const updateEbNo = useCallback((raw: string) => {
@@ -70,6 +100,7 @@ export function useLeaveRequestForm(params: {
     setWorkerName("");
     setWorkerInvalid(false);
     setLedger([]);
+    setEntitlements([]);
   }, []);
 
   // Load leave types
@@ -114,6 +145,7 @@ export function useLeaveRequestForm(params: {
           eb_no: h.eb_no ?? "",
           eb_id: h.eb_id,
           leave_type_id: h.leave_type_id,
+          pay_period_id: detail.pay_period?.pay_period_id ?? 0,
           leave_from_date: h.leave_from_date ?? "",
           leave_to_date: h.leave_to_date ?? "",
           non_working_days: h.non_working_days ?? 0,
@@ -123,6 +155,11 @@ export function useLeaveRequestForm(params: {
         setWorkerName(h.worker_name ?? "");
         setApproveButton(Boolean(detail.approve_button));
         setRejectButton(Boolean(detail.reject_button));
+        setSavedYears(detail.leave_years ?? []);
+        setSavedPeriod(detail.pay_period ?? null);
+        if (mode === "edit" && h.eb_no) {
+          await loadLedger(h.branch_id ?? defaultBranchId, h.eb_no, id);
+        }
       } catch (err: unknown) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Load failed");
@@ -134,7 +171,7 @@ export function useLeaveRequestForm(params: {
     return () => {
       cancelled = true;
     };
-  }, [coId, id, mode]);
+  }, [coId, id, mode, loadLedger]);
 
   // Marks the current emp code as unresolved: clears the worker name, flags it
   // invalid, and drops any stale eb_id / ledger tied to a previous lookup.
@@ -143,6 +180,7 @@ export function useLeaveRequestForm(params: {
     setWorkerInvalid(true);
     setValues((prev) => ({ ...prev, eb_id: 0 }));
     setLedger([]);
+    setEntitlements([]);
   }, []);
 
   // Resolves the typed emp code against the worker API. Returns the resolved
@@ -159,6 +197,7 @@ export function useLeaveRequestForm(params: {
       setWorkerInvalid(false);
       setValues((prev) => ({ ...prev, eb_id: 0 }));
       setLedger([]);
+      setEntitlements([]);
       return 0;
     }
     try {
@@ -181,22 +220,13 @@ export function useLeaveRequestForm(params: {
       setValues((prev) => ({ ...prev, eb_id: w.eb_id }));
       setError(null);
 
-      const ledgerRes = await fetchLeaveLedgerByEb(
-        values.branch_id,
-        values.eb_no,
-      );
-      if (!ledgerRes.error && ledgerRes.data) {
-        const ledgerData =
-          ((ledgerRes.data.data as { ledgers?: LeaveLedgerEntry[] })
-            ?.ledgers ?? []) as LeaveLedgerEntry[];
-        setLedger(ledgerData);
-      }
+      await loadLedger(values.branch_id, values.eb_no);
       return w.eb_id;
     } catch {
       markWorkerInvalid();
       return 0;
     }
-  }, [values.branch_id, values.eb_no, markWorkerInvalid]);
+  }, [values.branch_id, values.eb_no, markWorkerInvalid, loadLedger]);
 
   const reset = useCallback(() => {
     setValues({ ...blankValues, branch_id: defaultBranchId });
@@ -205,6 +235,9 @@ export function useLeaveRequestForm(params: {
     setWorkerInvalid(false);
     setEmpStatus(null);
     setLedger([]);
+    setEntitlements([]);
+    setSavedYears([]);
+    setSavedPeriod(null);
     setApproveButton(false);
     setRejectButton(false);
     setError(null);
@@ -229,6 +262,10 @@ export function useLeaveRequestForm(params: {
     empStatus,
     leaveTypeOptions,
     ledger,
+    entitlements,
+    savedYears,
+    periods,
+    savedPeriod,
     approveButton,
     rejectButton,
     loadingDetail,

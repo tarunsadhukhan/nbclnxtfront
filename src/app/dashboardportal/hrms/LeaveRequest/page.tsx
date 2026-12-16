@@ -10,6 +10,8 @@ import {
   TextField,
   MenuItem,
   Stack,
+  Tab,
+  Tabs,
 } from "@mui/material";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSelectedCompanyCoId } from "@/hooks/use-selected-company-coid";
@@ -18,6 +20,7 @@ import {
   fetchLeaveRequestList,
   fetchLeaveTypeOptions,
 } from "@/utils/hrmsService";
+import LeaveAvailableGrid from "./_components/LeaveAvailableGrid";
 import {
   LeaveRequestListRow,
   LeaveTypeOption,
@@ -71,6 +74,7 @@ export default function LeaveRequestPage() {
   const [leaveTypeId, setLeaveTypeId] = useState<string>("");
   const [ebNo, setEbNo] = useState<string>("");
   const [statusId, setStatusId] = useState<string>("");
+  const [tab, setTab] = useState<"requests" | "available">("requests");
   const [branchId, setBranchId] = useState<string>("");
   const [leaveTypeOptions, setLeaveTypeOptions] = useState<LeaveTypeOption[]>(
     [],
@@ -241,6 +245,13 @@ export default function LeaveRequestPage() {
 
   return (
     <>
+      <Tabs value={tab} onChange={(_e, value) => setTab(value)} sx={{ px: 2 }}>
+        <Tab value="requests" label="Leave Requests" />
+        <Tab value="available" label="Leave Available" />
+      </Tabs>
+      {tab === "available" ? (
+        <LeaveAvailableGrid branchId={branchId} />
+      ) : (
       <IndexWrapper<LeaveRequestListRow>
         title="Leave Requests"
         subtitle="Apply, review, and approve worker leave requests"
@@ -320,6 +331,7 @@ export default function LeaveRequestPage() {
           </Stack>
         }
       />
+      )}
 
       <Snackbar
         open={snackbar.open}
