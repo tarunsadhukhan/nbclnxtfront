@@ -5,7 +5,7 @@ import { Alert, Autocomplete, Snackbar, TextField } from "@mui/material";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 
-/** Base of the Winsome gratuity backend (pyhback src/hrms/winsomeGratuity.py). */
+/** Base of the gratuity backend, shared by Winsome and NBJCL (pyhback src/hrms/winsomeGratuity.py). */
 export const GRAT_API = apiRoutesPortalMasters.WINSOME_GRAT;
 
 export type Row = Record<string, string | number | null>;

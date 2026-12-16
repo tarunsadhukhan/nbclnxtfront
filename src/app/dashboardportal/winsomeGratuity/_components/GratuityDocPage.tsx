@@ -154,7 +154,7 @@ interface Props {
 }
 
 /**
- * Winsome gratuity documents (legacy FrmGratuityCalcActive_WIL = STL entry, FrmGratuityCalc =
+ * Gratuity documents of Winsome and NBJCL (legacy FrmGratuityCalcActive_WIL = STL entry, FrmGratuityCalc =
  * calculation, FrmGratuityDetails = read-only list). Newest-first list, full-screen editor with
  * the employee header, year-wise days grid, results and nominees. Recalculates on every change.
  */
@@ -299,7 +299,10 @@ function DocDialog({
   const [setup, setSetup] = useState<{
     exit_reasons: string[];
     doc_types: string[];
+    ask_leaving_date?: boolean;
   }>({ exit_reasons: [], doc_types: [] });
+  const [leaving, setLeaving] = useState(""); // date of cessation, typed before picking
+  const askLeaving = kind === "calc" && !!setup.ask_leaving_date;
   const [fc, setFc] = useState("0.5"); // legacy "FC" box: final count of a badli year
   const [busy, setBusy] = useState(docEntry != null);
   const [saving, setSaving] = useState(false);
@@ -335,7 +338,9 @@ function DocDialog({
   const pickEmployee = async (emp: Row) => {
     setBusy(true);
     const { data, error } = await fetchWithCookie<{ data: Doc }>(
-      `${GRAT_API}/${kind}/new/${encodeURIComponent(String(emp.ECode))}`,
+      `${GRAT_API}/${kind}/new/${encodeURIComponent(String(emp.ECode))}${
+        askLeaving && leaving ? `?dol=${leaving}` : ""
+      }`,
       "GET",
     );
     setBusy(false);
@@ -415,7 +420,8 @@ function DocDialog({
       <MenuItem value="">
         <em>—</em>
       </MenuItem>
-      {items.map((v) => (
+      {/* stored legacy spellings ("NON RETIRED") may be missing from the list */}
+      {[...new Set([...items, fmt(h[key])])].filter(Boolean).map((v) => (
         <MenuItem key={v} value={v}>
           {v}
         </MenuItem>
@@ -449,10 +455,24 @@ function DocDialog({
           </Box>
         ) : !doc ? (
           <Box sx={{ pt: 1 }}>
-            <EmpPicker url={`${GRAT_API}/${kind}/emp_search`} onPick={pickEmployee} />
+            <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+              {askLeaving && (
+                <TextField
+                  size="small"
+                  type="date"
+                  label="Date of Cessation"
+                  value={leaving}
+                  onChange={(e) => setLeaving(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              )}
+              <EmpPicker url={`${GRAT_API}/${kind}/emp_search`} onPick={pickEmployee} />
+            </Box>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               {kind === "calc"
-                ? "Leavers without a gratuity. An employee with an STL entry starts from it."
+                ? askLeaving
+                  ? "Enter the date of cessation, then pick an employee without a gratuity. An employee with an STL entry starts from it."
+                  : "Leavers without a gratuity. An employee with an STL entry starts from it."
                 : "Employees without an STL entry or gratuity."}
             </Typography>
           </Box>

@@ -66,7 +66,7 @@ const LINE_COLS: [keyof VLine, string, "num" | "text"][] = [
 ];
 
 /**
- * Winsome gratuity payment — legacy FrmPayGratVoucher (mode "request": split the gratuity into
+ * Gratuity payment (Winsome and NBJCL) — legacy FrmPayGratVoucher (mode "request": split the gratuity into
  * cheques) and PayGratVoucherChequeUpdate (mode "approve": cheque no / date, then APPROVED).
  */
 export default function VoucherPage({ mode }: { mode: Mode }) {
