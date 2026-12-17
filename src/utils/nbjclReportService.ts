@@ -13,7 +13,7 @@ export interface NbjclReportMeta {
   /** "range" = From + To, "single" = one date, "none" = no date. */
   dates: "range" | "single" | "none";
   /** Default period the page opens on. */
-  span: "day" | "fortnight" | "month";
+  span: "day" | "fortnight" | "month" | "thisYear" | "lastYear";
   /** The report's one filter (shift, department or main shift), if it has one. */
   extra: { label: string; options: { value: string; label: string }[] } | null;
   /** One-page report: the Excel export stretches its rows to fill the A4 landscape page. */

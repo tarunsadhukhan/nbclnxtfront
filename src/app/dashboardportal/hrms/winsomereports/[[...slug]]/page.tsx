@@ -10,8 +10,12 @@ import { fetchWinsomeReport, fetchWinsomeReportsSetup } from "@/utils/nbjclRepor
  * Winsome Reports (ports of the legacy Winsome Smart-Eye reports): /hrms/winsomereports/<group>/<report>
  * is the backend registry key "<group>/<report>"; anything else shows the hub landing.
  */
-/** "Export to PDF" of these reports prints the legacy Crystal pay slips (WagesPaySlip_WIL / _OT_WIL). */
-const SLIP_LAYOUTS = { "wages/wagesPayslip": "wages", "wages/wagesPayslipOt": "ot" } as const;
+/** "Export to PDF" of these reports prints pay slips: the legacy Crystal wages slips, and the staff salary slip. */
+const SLIP_LAYOUTS = {
+  "wages/wagesPayslip": "wages",
+  "wages/wagesPayslipOt": "ot",
+  "staffCheckList/salarySlip": "staff",
+} as const;
 
 function Content() {
   const { slug } = useParams<{ slug?: string[] }>();

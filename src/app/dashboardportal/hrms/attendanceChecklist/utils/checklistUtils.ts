@@ -15,24 +15,61 @@ export const ATT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   C: "Cash",
 });
 
-export const attTypeLabel = (code: string): string =>
-  ATT_TYPE_LABELS[code || "R"] ?? code;
+/** Leave rows (att_type L) are not a filter choice, only a display label. */
+const DISPLAY_ATT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  ...ATT_TYPE_LABELS,
+  L: "Leave",
+});
 
+export const attTypeLabel = (code: string): string =>
+  DISPLAY_ATT_TYPE_LABELS[code || "R"] ?? code;
+
+/** Status labels, same as the attendance entry page (STATUS_LABELS there). */
+export const CHECKLIST_STATUS_LABELS: Readonly<Record<number, string>> = Object.freeze({
+  21: "Draft",
+  1: "Open",
+  20: "Pending Approval",
+  3: "Approved",
+  4: "Rejected",
+  5: "Closed",
+  6: "Cancelled",
+});
+
+export const statusLabel = (id: number | null | undefined): string =>
+  id == null ? "" : (CHECKLIST_STATUS_LABELS[id] ?? String(id));
+
+/** The backend sends Python's str(timedelta) ("2:11:08"); pad to HH:MM:SS. */
+export const padTime = (t: string | null | undefined): string => {
+  if (!t) return "";
+  const parts = t.split(":");
+  return parts.length === 3 && parts[0].length === 1 ? `0${t}` : t;
+};
+
+/**
+ * Leave rows (id 0, unioned in when an EB No is searched) all share id 0, so
+ * they get a negative id unique within the result set for the grid.
+ */
 export const mapReportRows = (rows: AttendanceReportRow[]): ChecklistGridRow[] =>
   rows.map((r, i) => ({
-    id: r.id,
-    sno: i + 1,
-    date: r.attendance_date || "",
+    id: r.id || -(i + 1),
+    ecode: r.emp_code || "",
+    ename: (r.emp_name || "").replace(/\s+/g, " ").trim(),
+    grade: r.grade_name || "",
+    egroup: r.emp_group || "",
+    wdate: r.attendance_date || "",
+    shift: r.main_shift || "",
     spell: r.shift_name || "",
-    ebNo: r.emp_code || "",
-    name: r.emp_name || "",
-    department: r.department_name || "",
-    designation: r.designation_name || "",
+    wtime: padTime(r.attendance_time_ist ?? r.attendance_time),
+    workHrs: Number(r.working_hours ?? 0),
+    gatePassHrs: Number(r.idle_hours ?? 0),
     attType: attTypeLabel(r.att_type),
-    source: r.status || "",
-    workingHours: Number(r.working_hours ?? 0),
-    machineNos: r.machine_nos || "",
-    remarks: r.remarks || "",
+    deptCode: r.sub_dept_code || "",
+    deptName: r.department_name || "",
+    occuCode: r.occu_code || "",
+    occuName: r.designation_name || "",
+    machineCodes: r.machine_nos || "",
+    userName: r.user_name || "",
+    status: statusLabel(r.status_id),
   }));
 
 /**

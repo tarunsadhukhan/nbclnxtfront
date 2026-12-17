@@ -7,6 +7,10 @@ import {
   Autocomplete,
   Box,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   Paper,
   Snackbar,
@@ -22,8 +26,10 @@ import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import {
   approveAttendance,
   createAttendance,
+  modifyApprovedAttendance,
   rejectAttendance,
   updateAttendance,
+  verifyAttendanceModify,
 } from "@/utils/hrmsService";
 import { useAttendanceForm, type FormMode } from "./hooks/useAttendanceForm";
 import { attendanceFormSchema } from "./utils/schema";
@@ -158,12 +164,27 @@ function CreateAttendanceContent() {
     severity: "success" | "error";
   }>({ open: false, message: "", severity: "success" });
 
+  // Modify (approved records only): unlocked by the clear_approve password.
+  // The password is kept for the save call, which checks it again server-side.
+  const [modifying, setModifying] = useState(false);
+  const [modifyPassword, setModifyPassword] = useState("");
+  const [pwDialogOpen, setPwDialogOpen] = useState(false);
+  const [pwInput, setPwInput] = useState("");
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwChecking, setPwChecking] = useState(false);
+
   const isView = mode === "view";
+  const isApproved = statusId === 3;
   const canEdit =
     mode !== "view" && statusId !== 3 && statusId !== 4 && !loadingDetail;
   const canApprove = mode !== "create" && approveButton && !isView;
   const canReject = mode !== "create" && rejectButton && !isView;
+  const canModify =
+    mode !== "create" && isApproved && !loadingDetail && !modifying;
   const disabled = isView || !canEdit;
+  // Fields that Modify unlocks on an approved record: attendance type, gate
+  // pass hrs, department, designation, machines, remarks.
+  const modDisabled = disabled && !modifying;
 
   // Leave conflict (vw_leave_dates): unpaid leave blocks the save entirely;
   // paid leave (payable='Y') permits only Cash / OT, not Regular.
@@ -289,11 +310,119 @@ function CreateAttendanceContent() {
     }
   }, [id, router, showSnack]);
 
+  const openModifyDialog = useCallback(() => {
+    setPwInput("");
+    setPwError(null);
+    setPwDialogOpen(true);
+  }, []);
+
+  const handleVerifyPassword = useCallback(async () => {
+    if (!pwInput) {
+      setPwError("Enter the password");
+      return;
+    }
+    setPwChecking(true);
+    try {
+      const res = await verifyAttendanceModify(pwInput);
+      if (res?.error) {
+        setPwError(res.error);
+        return;
+      }
+      setModifyPassword(pwInput);
+      setModifying(true);
+      setPwDialogOpen(false);
+      setPwInput("");
+    } finally {
+      setPwChecking(false);
+    }
+  }, [pwInput]);
+
+  const cancelModify = useCallback(() => {
+    // Discard the unsaved changes by reloading the record.
+    setModifying(false);
+    setModifyPassword("");
+    window.location.reload();
+  }, []);
+
+  const handleModifySubmit = useCallback(async () => {
+    if (!id) return;
+    if (!values.attendance_type) {
+      showSnack("Attendance Type is required", "error");
+      return;
+    }
+    if (values.idle_hours < 0) {
+      showSnack("Gate Pass Hrs cannot be negative", "error");
+      return;
+    }
+    if (values.idle_hours > values.working_hours) {
+      showSnack("Gate Pass Hrs cannot exceed Working Hours", "error");
+      return;
+    }
+    if (!values.worked_department_id) {
+      showSnack("Department is required", "error");
+      return;
+    }
+    if (
+      !values.worked_designation_id ||
+      !designationOptions.some(
+        (d) => d.designation_id === values.worked_designation_id,
+      )
+    ) {
+      showSnack("Select a valid Designation for the Department", "error");
+      return;
+    }
+    const validMc = new Set(machineOptions.map((m) => m.mc_id));
+    const badMc = values.machine_ids.filter((mc) => !validMc.has(mc));
+    if (badMc.length) {
+      showSnack("Machine No not valid for the selected Designation", "error");
+      return;
+    }
+    if (leaveInvalid) {
+      showSnack(
+        leaveBlocked
+          ? "Employee is on leave on this date"
+          : "Employee is on paid leave — only Cash or Over Time is allowed, not Regular",
+        "error",
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await modifyApprovedAttendance(id, {
+        password: modifyPassword,
+        attendance_type: values.attendance_type,
+        idle_hours: values.idle_hours,
+        worked_department_id: values.worked_department_id,
+        worked_designation_id: values.worked_designation_id,
+        machine_ids: values.machine_ids,
+        remarks: values.remarks,
+      });
+      if (res?.error) throw new Error(res.error);
+      showSnack("Attendance modified", "success");
+      router.push(LIST_PATH);
+    } catch (err: unknown) {
+      showSnack(err instanceof Error ? err.message : "Modify failed", "error");
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    id,
+    values,
+    designationOptions,
+    machineOptions,
+    leaveInvalid,
+    leaveBlocked,
+    modifyPassword,
+    router,
+    showSnack,
+  ]);
+
   const titleText = useMemo(() => {
+    if (modifying) return "Modify Attendance";
     if (mode === "view") return "View Attendance";
     if (mode === "edit") return "Edit Attendance";
     return "Mark Attendance";
-  }, [mode]);
+  }, [mode, modifying]);
 
   return (
     <Box className="flex flex-col gap-5 p-4">
@@ -425,7 +554,7 @@ function CreateAttendanceContent() {
             value={values.attendance_type}
             options={ATTENDANCE_TYPE_OPTIONS}
             onChange={(v) => updateField("attendance_type", v)}
-            disabled={disabled}
+            disabled={modDisabled}
             required
             isOptionDisabled={(v) => leavePaidOnly && v === "R"}
           />
@@ -478,14 +607,14 @@ function CreateAttendanceContent() {
               required
             />
             <TextField
-              label="Idle Hours"
+              label="Gate Pass Hrs"
               type="number"
               size="small"
               value={values.idle_hours}
               onChange={(e) =>
                 updateField("idle_hours", Number(e.target.value) || 0)
               }
-              disabled={disabled}
+              disabled={modDisabled}
               inputProps={{ min: 0, step: 0.5 }}
               required
             />
@@ -498,7 +627,7 @@ function CreateAttendanceContent() {
               }
               options={deptOpts}
               onChange={(v) => selectDepartment(Number(v) || 0)}
-              disabled={disabled}
+              disabled={modDisabled}
               required
             />
             <SearchSelect
@@ -510,7 +639,7 @@ function CreateAttendanceContent() {
               }
               options={desigOpts}
               onChange={(v) => selectDesignation(Number(v) || 0)}
-              disabled={disabled || !values.worked_department_id}
+              disabled={modDisabled || !values.worked_department_id}
               required
             />
           </Box>
@@ -524,7 +653,7 @@ function CreateAttendanceContent() {
               value={machineOptions.filter((m) =>
                 values.machine_ids.includes(m.mc_id),
               )}
-              disabled={disabled || !values.worked_designation_id}
+              disabled={modDisabled || !values.worked_designation_id}
               getOptionLabel={(o) => o.machine_name}
               isOptionEqualToValue={(o, v) => o.mc_id === v.mc_id}
               onChange={(_, v) =>
@@ -558,7 +687,7 @@ function CreateAttendanceContent() {
               placeholder="Enter Here"
               value={values.remarks}
               onChange={(e) => updateField("remarks", e.target.value)}
-              disabled={disabled}
+              disabled={modDisabled}
             />
           </Box>
         </Box>
@@ -566,9 +695,23 @@ function CreateAttendanceContent() {
 
       {/* Centered action buttons */}
       <Box className="flex justify-center gap-3 py-2">
-        <Button variant="outline" onClick={() => router.push(LIST_PATH)}>
+        <Button
+          variant="outline"
+          onClick={modifying ? cancelModify : () => router.push(LIST_PATH)}
+          disabled={saving}
+        >
           Cancel
         </Button>
+        {canModify ? (
+          <Button onClick={openModifyDialog} disabled={saving}>
+            Modify
+          </Button>
+        ) : null}
+        {modifying ? (
+          <Button onClick={handleModifySubmit} disabled={saving || leaveInvalid}>
+            {saving ? "Saving..." : "Submit"}
+          </Button>
+        ) : null}
         {canEdit ? (
           <Button onClick={handleSave} disabled={saving || leaveInvalid}>
             {saving ? "Saving..." : mode === "create" ? "Submit" : "Update"}
@@ -585,6 +728,53 @@ function CreateAttendanceContent() {
           </Button>
         ) : null}
       </Box>
+
+      <Dialog
+        open={pwDialogOpen}
+        onClose={() => (pwChecking ? undefined : setPwDialogOpen(false))}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Modify Approved Attendance</DialogTitle>
+        <DialogContent>
+          <Box
+            component="form"
+            sx={{ pt: 1 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleVerifyPassword();
+            }}
+          >
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              type="password"
+              label="Password"
+              autoComplete="off"
+              value={pwInput}
+              onChange={(e) => {
+                setPwInput(e.target.value);
+                setPwError(null);
+              }}
+              error={Boolean(pwError)}
+              helperText={pwError ?? undefined}
+            />
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button
+            variant="outline"
+            onClick={() => setPwDialogOpen(false)}
+            disabled={pwChecking}
+          >
+            Cancel
+          </Button>
+          <Button onClick={handleVerifyPassword} disabled={pwChecking}>
+            {pwChecking ? "Checking..." : "Submit"}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar
         open={snackbar.open}

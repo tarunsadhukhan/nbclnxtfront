@@ -26,6 +26,22 @@ export interface AttendanceReportRow {
   has_photo: boolean;
   machine_nos: string;
   remarks: string;
+  /** Worked sub-department code (DEPT_CODE). */
+  sub_dept_code: string;
+  /** grade_table.grade_name via the employee's category (GRADE). */
+  grade_name: string;
+  /** category_mst.cata_desc, e.g. "01 - PERMANENT" (EGROUP). */
+  emp_group: string;
+  /** shift_mst.shift_name of the spell's shift (SHIFT). */
+  main_shift: string;
+  /** designation_mst.occu_code (OCCU CODE). */
+  occu_code: string;
+  /** Last portal user to change the row, else its creator; blank for app punches. */
+  user_name: string;
+  /** daily_attendance.status_id (1 Open, 20 Pending, 3 Approved, ...). */
+  status_id: number | null;
+  /** Entry time in IST (live face punches are stored in UTC; converted server-side). */
+  attendance_time_ist?: string;
 }
 
 /** Body of GET /attendance-report. */
@@ -36,24 +52,31 @@ export interface AttendanceReportResponse {
 }
 
 /** Row shape consumed by the DataGrid and the Excel/print outputs. Field order
- * mirrors the legacy report 657 column list. */
+ * is the checklist column order (ECODE … STATUS). */
 export interface ChecklistGridRow {
   id: number;
-  /** 1-based serial number — a real field so it exports with the sheet. */
-  sno: number;
-  date: string;
+  ecode: string;
+  ename: string;
+  grade: string;
+  egroup: string;
+  /** W DATE, YYYY-MM-DD */
+  wdate: string;
+  shift: string;
   spell: string;
-  ebNo: string;
-  name: string;
-  department: string;
-  designation: string;
-  /** Readable label: Regular / OT / Cash */
+  /** W TIME, HH:MM:SS entry time in IST */
+  wtime: string;
+  workHrs: number;
+  gatePassHrs: number;
+  /** Readable label: Regular / OT / Cash / Leave */
   attType: string;
-  /** attendance_source as stored: F / M / P */
-  source: string;
-  workingHours: number;
-  machineNos: string;
-  remarks: string;
+  deptCode: string;
+  deptName: string;
+  occuCode: string;
+  occuName: string;
+  machineCodes: string;
+  userName: string;
+  /** Readable status label */
+  status: string;
 }
 
 /** Values held by the filter form (all strings — MuiForm field values). */

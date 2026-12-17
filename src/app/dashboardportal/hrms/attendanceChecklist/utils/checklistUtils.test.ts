@@ -28,6 +28,13 @@ const makeRow = (overrides: Partial<AttendanceReportRow> = {}): AttendanceReport
   has_photo: true,
   machine_nos: "",
   remarks: "",
+  sub_dept_code: "05",
+  grade_name: "MIIL-WORKMEN",
+  emp_group: "01 - PERMANENT",
+  main_shift: "A",
+  occu_code: "0501",
+  user_name: "",
+  status_id: 3,
   ...overrides,
 });
 
@@ -89,30 +96,50 @@ describe("mapReportRows", () => {
     expect(mapReportRows([])).toEqual([]);
   });
 
-  it("maps backend fields to grid fields", () => {
+  it("maps backend fields to the checklist columns", () => {
     const [row] = mapReportRows([
-      makeRow({ machine_nos: "S409, S410", remarks: "late in" }),
+      makeRow({
+        emp_name: "Ravi  Kumar ",
+        attendance_time: "8:01:23",
+        idle_hours: 1.5,
+        machine_nos: "S409, S410",
+        user_name: "Franco Ghosh",
+      }),
     ]);
     expect(row).toEqual({
       id: 1,
-      sno: 1,
-      date: "2026-06-01",
+      ecode: "E001",
+      ename: "Ravi Kumar",
+      grade: "MIIL-WORKMEN",
+      egroup: "01 - PERMANENT",
+      wdate: "2026-06-01",
+      shift: "A",
       spell: "A",
-      ebNo: "E001",
-      name: "Ravi Kumar",
-      department: "Spinning",
-      designation: "Operator",
+      wtime: "08:01:23",
+      workHrs: 8,
+      gatePassHrs: 1.5,
       attType: "Regular",
-      source: "Face",
-      workingHours: 8,
-      machineNos: "S409, S410",
-      remarks: "late in",
+      deptCode: "05",
+      deptName: "Spinning",
+      occuCode: "0501",
+      occuName: "Operator",
+      machineCodes: "S409, S410",
+      userName: "Franco Ghosh",
+      status: "Approved",
     });
   });
 
-  it("numbers rows sequentially from 1", () => {
-    const rows = mapReportRows([makeRow({ id: 7 }), makeRow({ id: 8 }), makeRow({ id: 9 })]);
-    expect(rows.map((r) => r.sno)).toEqual([1, 2, 3]);
+  it("shows W TIME in IST when the server sends it", () => {
+    const [row] = mapReportRows([
+      makeRow({ attendance_time: "2:11:08", attendance_time_ist: "7:41:08" }),
+    ]);
+    expect(row.wtime).toBe("07:41:08");
+  });
+
+  it("gives leave rows (id 0) unique negative ids", () => {
+    const rows = mapReportRows([makeRow({ id: 0, att_type: "L" }), makeRow({ id: 0, att_type: "L" }), makeRow({ id: 9 })]);
+    expect(rows.map((r) => r.id)).toEqual([-1, -2, 9]);
+    expect(rows[0].attType).toBe("Leave");
   });
 
   it("defaults blank fields safely", () => {
@@ -121,15 +148,18 @@ describe("mapReportRows", () => {
         shift_name: "",
         emp_name: "",
         att_type: "",
+        attendance_time: "",
         working_hours: undefined as unknown as number,
+        status_id: null,
       }),
     ]);
     expect(row.spell).toBe("");
-    expect(row.name).toBe("");
+    expect(row.ename).toBe("");
     expect(row.attType).toBe("Regular"); // blank code treated as R
-    expect(row.workingHours).toBe(0);
-    expect(row.machineNos).toBe("");
-    expect(row.remarks).toBe("");
+    expect(row.wtime).toBe("");
+    expect(row.workHrs).toBe(0);
+    expect(row.machineCodes).toBe("");
+    expect(row.status).toBe("");
   });
 });
 

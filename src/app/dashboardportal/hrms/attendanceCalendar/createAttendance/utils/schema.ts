@@ -16,14 +16,14 @@ export const attendanceFormSchema = z
     worked_department_id: z.number().int().positive("Department is required"),
     worked_designation_id: z.number().int().positive("Designation is required"),
     working_hours: z.number().positive("Working Hours must be greater than 0"),
-    idle_hours: z.number().min(0, "Idle Hours cannot be negative"),
+    idle_hours: z.number().min(0, "Gate Pass Hrs cannot be negative"),
     remarks: z.string(),
     entry_time: z.string().min(1, "Entry Time is required"),
     exit_time: z.string().min(1, "Exit Time is required"),
     machine_ids: z.array(z.number().int()),
   })
   .refine((val) => val.idle_hours <= val.working_hours, {
-    message: "Idle Hours cannot exceed Working Hours",
+    message: "Gate Pass Hrs cannot exceed Working Hours",
     path: ["idle_hours"],
   });
 

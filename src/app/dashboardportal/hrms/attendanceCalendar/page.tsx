@@ -147,7 +147,7 @@ export default function AttendanceCalendarPage() {
       },
       {
         field: "idle_hours",
-        headerName: "Idle Hrs",
+        headerName: "Gate Pass Hrs",
         flex: 0.6,
         type: "number",
         headerAlign: "left",

@@ -24,9 +24,14 @@ const SCROLL_ROW_LIMIT = 2500;
 const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** Default period: the last ended fortnight (1-15 / 16-end), the last ended month, or yesterday. */
+/** Default period: the last ended fortnight (1-15 / 16-end), the last ended month, the
+ * current / last ended financial year (April-March), or yesterday. */
 function defaultPeriod(span: NbjclReportMeta["span"]): { from: string; to: string } {
   const now = new Date();
+  if (span === "thisYear" || span === "lastYear") {
+    const start = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0) - (span === "lastYear" ? 1 : 0);
+    return { from: `${start}-04-01`, to: `${start + 1}-03-31` };
+  }
   if (span === "month") {
     return { from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(new Date(now.getFullYear(), now.getMonth(), 0)) };
   }
@@ -69,7 +74,7 @@ interface NbjclReportViewProps {
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
   /** Report key -> legacy pay slip layout: "Export to PDF" draws the slips instead of the grid. */
-  slipLayouts?: Record<string, PayslipLayout>;
+  slipLayouts?: Record<string, PayslipLayout | "staff">;
 }
 
 /**
@@ -133,6 +138,15 @@ export default function NbjclReportView({
   const slipLayout = slipLayouts?.[reportKey];
   const exportSlipsPdf = async () => {
     if (!slipLayout || !loaded) return;
+    if (slipLayout === "staff") {
+      const { saveWinsomeStaffSlipPdf } = await import("./winsomeStaffSlipPdf");
+      await saveWinsomeStaffSlipPdf(
+        loaded.rows,
+        selectedCompany?.co_name ?? "",
+        `StaffSalarySlip_${loaded.f.dateTo.slice(0, 7)}.pdf`,
+      );
+      return;
+    }
     const { saveWinsomePayslipPdf } = await import("./winsomePayslipPdf");
     const { f, rows } = loaded;
     await saveWinsomePayslipPdf({

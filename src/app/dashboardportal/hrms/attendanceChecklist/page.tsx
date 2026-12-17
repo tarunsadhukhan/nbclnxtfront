@@ -11,7 +11,6 @@ import React, {
 import {
   Alert,
   Box,
-  Chip,
   Paper,
   Snackbar,
   Typography,
@@ -301,39 +300,28 @@ function AttendanceChecklistContent() {
     }
   }, [filters, notify]);
 
-  // Column set mirrors the legacy report 657 (S.No … Remarks).
+  // Checklist column order (legacy AttendanceReport layout): ECODE … STATUS.
+  // Shared by the grid, the print table and the Excel sheet.
   const gridColumns = useMemo<GridColDef[]>(
     () => [
-      { field: "sno", headerName: "S.No", width: 70 },
-      { field: "date", headerName: "Attendance Date", width: 130 },
-      { field: "spell", headerName: "Spell", width: 90 },
-      { field: "ebNo", headerName: "EB_No", width: 100 },
-      { field: "name", headerName: "Name", flex: 1, minWidth: 180 },
-      { field: "department", headerName: "Department", width: 150 },
-      { field: "designation", headerName: "Designation", width: 160 },
-      { field: "attType", headerName: "Att_Type", width: 100 },
-      {
-        field: "source",
-        headerName: "Attendance Source",
-        width: 150,
-        renderCell: (params) =>
-          params.value ? (
-            <Chip
-              size="small"
-              variant="outlined"
-              label={String(params.value)}
-              color={params.value === "F" ? "success" : "default"}
-            />
-          ) : null,
-      },
-      {
-        field: "workingHours",
-        headerName: "Working Hours",
-        width: 130,
-        type: "number",
-      },
-      { field: "machineNos", headerName: "MC Nos", width: 130 },
-      { field: "remarks", headerName: "Remarks", flex: 1, minWidth: 140 },
+      { field: "ecode", headerName: "ECODE", width: 90 },
+      { field: "ename", headerName: "ENAME", flex: 1, minWidth: 170 },
+      { field: "grade", headerName: "GRADE", width: 130 },
+      { field: "egroup", headerName: "EGROUP", width: 150 },
+      { field: "wdate", headerName: "W DATE", width: 105 },
+      { field: "shift", headerName: "SHIFT", width: 70 },
+      { field: "spell", headerName: "SPELL", width: 70 },
+      { field: "wtime", headerName: "W TIME", width: 90 },
+      { field: "workHrs", headerName: "WORK HRS", width: 95, type: "number" },
+      { field: "gatePassHrs", headerName: "GATE PASS HRS", width: 120, type: "number" },
+      { field: "attType", headerName: "ATTENDANCE TYPE", width: 140 },
+      { field: "deptCode", headerName: "DEPT_CODE", width: 95 },
+      { field: "deptName", headerName: "DEPT NAME", width: 140 },
+      { field: "occuCode", headerName: "OCCU CODE", width: 100 },
+      { field: "occuName", headerName: "OCCU NAME", width: 190 },
+      { field: "machineCodes", headerName: "MACHINE CODES", width: 140 },
+      { field: "userName", headerName: "USER NAME", width: 130 },
+      { field: "status", headerName: "STATUS", width: 130 },
     ],
     [],
   );
@@ -481,6 +469,8 @@ function AttendanceChecklistContent() {
       {/* Print-only register (browser print renders just this) */}
       {showGrid && (
         <div className="hidden print:block">
+          {/* 18 columns: print landscape */}
+          <style>{"@media print { @page { size: landscape; } }"}</style>
           <h1 className="mb-1 text-lg font-semibold">Attendance Checklist</h1>
           <p className="mb-3 text-sm">
             {searchedRange.from} to {searchedRange.to} — {gridRows.length} records
@@ -488,22 +478,12 @@ function AttendanceChecklistContent() {
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr>
-                {[
-                  "S.No",
-                  "Attendance Date",
-                  "Spell",
-                  "EB_No",
-                  "Name",
-                  "Department",
-                  "Designation",
-                  "Att_Type",
-                  "Attendance Source",
-                  "Working Hours",
-                  "MC Nos",
-                  "Remarks",
-                ].map((h) => (
-                  <th key={h} className="border border-gray-400 px-1 py-0.5 text-left">
-                    {h}
+                {gridColumns.map((c) => (
+                  <th
+                    key={c.field}
+                    className="border border-gray-400 px-1 py-0.5 text-left"
+                  >
+                    {c.headerName}
                   </th>
                 ))}
               </tr>
@@ -511,20 +491,16 @@ function AttendanceChecklistContent() {
             <tbody>
               {gridRows.map((r) => (
                 <tr key={r.id}>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.sno}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.date}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.spell}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.ebNo}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.name}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.department}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.designation}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.attType}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.source}</td>
-                  <td className="border border-gray-400 px-1 py-0.5 text-right">
-                    {r.workingHours}
-                  </td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.machineNos}</td>
-                  <td className="border border-gray-400 px-1 py-0.5">{r.remarks}</td>
+                  {gridColumns.map((c) => (
+                    <td
+                      key={c.field}
+                      className={`border border-gray-400 px-1 py-0.5${
+                        c.type === "number" ? " text-right" : ""
+                      }`}
+                    >
+                      {String(r[c.field as keyof ChecklistGridRow] ?? "")}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
