@@ -5,11 +5,17 @@ import { useRouter } from "next/navigation";
 import { GridColDef, GridPaginationModel, GridSortModel } from "@mui/x-data-grid";
 import {
   Snackbar, Alert, Chip, TextField, MenuItem, Stack, Button,
-  Dialog, DialogTitle, DialogContent, DialogActions, Box,
+  Dialog, DialogTitle, DialogContent, DialogActions, Box, Autocomplete,
 } from "@mui/material";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
-import { fetchAttendanceList } from "@/utils/hrmsService";
+import {
+  fetchAttendanceCreateSetup,
+  fetchAttendanceList,
+  fetchDesignationsByBranch,
+  fetchDesignationsBySubDept,
+} from "@/utils/hrmsService";
+import { useSelectedCompanyCoId } from "@/hooks/use-selected-company-coid";
 import { lastDaysRange } from "@/components/reports/reportDates";
 import {
   AttendanceListRow,
@@ -17,6 +23,8 @@ import {
   STATUS_LABELS,
   STATUS_FILTER_OPTIONS,
   ATTENDANCE_TYPE_OPTIONS,
+  type SpellOption,
+  type SubDepartmentOption,
 } from "./types/attendanceTypes";
 
 const formatDDMMYYYY = (value: unknown): string => {
@@ -68,9 +76,56 @@ const defaultFilters = (): AttendanceFilters => ({
 
 const FIRST_PAGE = (pageSize: number): GridPaginationModel => ({ page: 0, pageSize });
 
+/** Filters, search, sort, page and branch survive a trip to the entry form
+ *  and back (Save / Cancel / Approve). Kept in memory only, so a browser
+ *  refresh (F5) brings the defaults back. */
+type ListState = {
+  filters: AttendanceFilters;
+  searchQuery: string;
+  branchId: string;
+  sortModel: GridSortModel;
+  paginationModel: GridPaginationModel;
+};
+
+let savedListState: ListState | null = null;
+const readListState = (): Partial<ListState> | null => savedListState;
+
+/** Unique, sorted names for a master-data dropdown. */
+const uniqueNames = (names: (string | null | undefined)[]) =>
+  Array.from(new Set(names.map((n) => (n ?? "").trim()).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b),
+  );
+
+/** Searchable dropdown of master names: type to narrow the list, pick one. */
+function MasterFilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  // Keep a saved value selectable even before its master list has loaded.
+  const opts = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <Autocomplete
+      size="small"
+      options={opts}
+      value={value || null}
+      onChange={(_, v) => onChange(v ?? "")}
+      noOptionsText="No match"
+      renderInput={(params) => <TextField {...params} label={label} placeholder="All" />}
+    />
+  );
+}
+
 export default function AttendanceCalendarPage() {
   const router = useRouter();
   const { selectedCompany, selectedBranches } = useSidebarContext();
+  const { coId } = useSelectedCompanyCoId();
 
   const branchOptions = useMemo(
     () =>
@@ -99,16 +154,98 @@ export default function AttendanceCalendarPage() {
     message: string;
     severity: "success" | "error";
   }>({ open: false, message: "", severity: "success" });
+  // Saved list state is restored after mount; nothing is fetched until then,
+  // so the defaults never flash.
+  const [restored, setRestored] = useState(false);
+  // Master data for the Filter popup dropdowns.
+  const [spellOptions, setSpellOptions] = useState<SpellOption[]>([]);
+  const [subDeptOptions, setSubDeptOptions] = useState<SubDepartmentOption[]>([]);
+  const [designationNames, setDesignationNames] = useState<string[]>([]);
 
-  // Default the branch filter to the first sidebar-selected branch.
   useEffect(() => {
-    if (!branchId && selectedBranches.length > 0) {
+    const saved = readListState();
+    if (saved) {
+      if (saved.filters) {
+        const merged = { ...defaultFilters(), ...saved.filters };
+        setFilters(merged);
+        setDraft(merged);
+      }
+      if (typeof saved.searchQuery === "string") setSearchQuery(saved.searchQuery);
+      if (typeof saved.branchId === "string") setBranchId(saved.branchId);
+      if (Array.isArray(saved.sortModel)) setSortModel(saved.sortModel);
+      if (saved.paginationModel) setPaginationModel(saved.paginationModel);
+    }
+    setRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    savedListState = { filters, searchQuery, branchId, sortModel, paginationModel };
+  }, [restored, filters, searchQuery, branchId, sortModel, paginationModel]);
+
+  // Default the branch filter to the first sidebar-selected branch, and drop a
+  // saved branch that is no longer selected in the sidebar.
+  useEffect(() => {
+    if (!restored || selectedBranches.length === 0) return;
+    if (!branchId || !selectedBranches.includes(Number(branchId))) {
       setBranchId(String(selectedBranches[0]));
     }
-  }, [branchId, selectedBranches]);
+  }, [restored, branchId, selectedBranches]);
+
+  // Spells and departments for the selected branch.
+  useEffect(() => {
+    if (!branchId) return;
+    let cancelled = false;
+    (async () => {
+      const { data, error } = await fetchAttendanceCreateSetup(Number(branchId));
+      if (cancelled || error || !data?.data) return;
+      const setup = data.data as {
+        spells?: SpellOption[];
+        sub_departments?: SubDepartmentOption[];
+      };
+      setSpellOptions(setup.spells ?? []);
+      setSubDeptOptions(setup.sub_departments ?? []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId]);
+
+  // Designations: those of the chosen department, else all of the branch.
+  const draftSubDeptId = useMemo(
+    () =>
+      subDeptOptions.find(
+        (d) => d.sub_dept_desc.trim().toLowerCase() === draft.department.trim().toLowerCase(),
+      )?.sub_dept_id,
+    [subDeptOptions, draft.department],
+  );
+  useEffect(() => {
+    if (!filterOpen || !coId || !branchId) return;
+    let cancelled = false;
+    (async () => {
+      const { data, error } = draftSubDeptId
+        ? await fetchDesignationsBySubDept(coId, String(draftSubDeptId))
+        : await fetchDesignationsByBranch(coId, branchId);
+      if (cancelled) return;
+      if (error || !data?.data) {
+        setDesignationNames([]);
+        return;
+      }
+      setDesignationNames(uniqueNames((data.data as { label: string }[]).map((o) => o.label)));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [filterOpen, coId, branchId, draftSubDeptId]);
+
+  const spellNames = useMemo(() => uniqueNames(spellOptions.map((s) => s.spell_name)), [spellOptions]);
+  const deptNames = useMemo(
+    () => uniqueNames(subDeptOptions.map((d) => d.sub_dept_desc)),
+    [subDeptOptions],
+  );
 
   const fetchData = useCallback(async () => {
-    if (!branchId) return;
+    if (!restored || !branchId) return;
     setLoading(true);
     try {
       const { data, error } = await fetchAttendanceList(branchId, {
@@ -150,6 +287,7 @@ export default function AttendanceCalendarPage() {
       setLoading(false);
     }
   }, [
+    restored,
     branchId,
     paginationModel.page,
     paginationModel.pageSize,
@@ -288,6 +426,8 @@ export default function AttendanceCalendarPage() {
     (key: keyof AttendanceFilters) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setDraft((d) => ({ ...d, [key]: e.target.value }));
+  const setDraftValue = (key: keyof AttendanceFilters) => (value: string) =>
+    setDraft((d) => ({ ...d, [key]: value }));
 
   const isRowEditable = useCallback(
     (row: AttendanceListRow) => row.status_id !== 3 && row.status_id !== 4,
@@ -330,7 +470,10 @@ export default function AttendanceCalendarPage() {
                 size="small"
                 label="Branch"
                 value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
+                onChange={(e) => {
+                  setBranchId(e.target.value);
+                  setPaginationModel((m) => FIRST_PAGE(m.pageSize));
+                }}
                 sx={{ minWidth: 160 }}
               >
                 {branchOptions.map((b) => (
@@ -389,7 +532,12 @@ export default function AttendanceCalendarPage() {
               />
               <TextField size="small" label="EB No" value={draft.ebNo} onChange={setDraftField("ebNo")} />
               <TextField size="small" label="Worker Name" value={draft.workerName} onChange={setDraftField("workerName")} />
-              <TextField size="small" label="Spell" value={draft.spell} onChange={setDraftField("spell")} />
+              <MasterFilterSelect
+                label="Spell"
+                value={draft.spell}
+                options={spellNames}
+                onChange={setDraftValue("spell")}
+              />
               <TextField
                 select
                 size="small"
@@ -404,8 +552,25 @@ export default function AttendanceCalendarPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField size="small" label="Department" value={draft.department} onChange={setDraftField("department")} />
-              <TextField size="small" label="Designation" value={draft.designation} onChange={setDraftField("designation")} />
+              <MasterFilterSelect
+                label="Department"
+                value={draft.department}
+                options={deptNames}
+                onChange={(v) =>
+                  // A new department makes the chosen designation stale.
+                  setDraft((d) => ({
+                    ...d,
+                    department: v,
+                    designation: v === d.department ? d.designation : "",
+                  }))
+                }
+              />
+              <MasterFilterSelect
+                label="Designation"
+                value={draft.designation}
+                options={designationNames}
+                onChange={setDraftValue("designation")}
+              />
               <TextField
                 size="small"
                 label="Work Hrs"

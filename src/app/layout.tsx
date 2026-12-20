@@ -6,6 +6,7 @@ import SubdomainGuard from '@/components/clientside/SubdomainGuard';
 import SessionGuard from '@/components/clientside/SessionGuard';
 import { AppThemeProvider } from '@/styles/AppThemeProvider';
 import { Toaster } from '@/components/ui/toaster';
+import { APP_TITLE } from '@/styles/brand';
 
 const inter = Inter({ subsets: ["latin"] });
 /* 
@@ -20,7 +21,7 @@ const geistMono = Geist_Mono({
 }); */
 
 export const metadata: Metadata = {
-  title: "InfoSky Global IT Solutions LLP",
+  title: APP_TITLE,
   description: "ERP",
   // Tab icon comes from src/app/icon.svg (Next file convention) — the InfoSky mark
   // used on the login page.

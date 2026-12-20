@@ -8,7 +8,7 @@ import { normalisePortalPath } from "@/utils/portalPermissions";
 import { useSidebarContext, type MenuItem } from "@/components/dashboard/sidebarContext";
 import { resolveMenuIcon } from "@/components/dashboard/menuIcon";
 import CompanyMark from "@/components/ui/CompanyMark";
-import { brand } from "@/styles/brand";
+import { brand, APP_TITLE } from "@/styles/brand";
 
 /** Navigation rail surface colours, drawn from the InfoSky brand palette. */
 const rail = {
@@ -315,15 +315,31 @@ export default function ClassicSidebar() {
   const activePath = useMemo(() => normalisePortalPath(pathname), [pathname]);
 
   // Name this tab after the menu it shows, so clicking that menu anywhere in
-  // the portal returns here instead of opening a duplicate tab. Pages reached
-  // inside a tab (create/edit screens) keep the name of the menu they came from.
+  // the portal returns here instead of opening a duplicate tab, and title it
+  // "<app title> - <menu name>". Pages reached inside a tab (create/edit
+  // screens) keep the name and title of the menu they came from.
+  const tabTitle = useRef<string | null>(null);
   useEffect(() => {
-    if ((availableMenus ?? []).some(
+    const menu = (availableMenus ?? []).find(
       (m) => Boolean(m.menu_path) && normalisePortalPath(m.menu_path) === activePath,
-    )) {
+    );
+    if (menu) {
       window.name = tabNameFor(activePath);
+      tabTitle.current = `${APP_TITLE} - ${menu.menu_name}`;
     }
+    if (tabTitle.current) document.title = tabTitle.current;
   }, [activePath, availableMenus]);
+
+  // Next.js can write the layout's plain title back after navigating, so put
+  // the menu title back whenever the <title> element changes.
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const title = tabTitle.current;
+      if (title && document.title !== title) document.title = title;
+    });
+    observer.observe(document.head, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, []);
 
   // On navigation, collapse everything except the branch holding the current page.
   useEffect(() => {

@@ -1051,6 +1051,7 @@ const apiRoutesPortalMasters = {
     WINSOME_STAFF_SETUP: `${API_URL}/winsomeStaff/staff_setup`,
     WINSOME_STAFF_RATE: `${API_URL}/winsomeStaff/rate`,
     WINSOME_STAFF_ATTN: `${API_URL}/winsomeStaff/attn`,
+    NBJCL_MASTER_DATA: `${API_URL}/nbjclMasterData`,
 
     // Winsome PROVIDENT FUND menu — PF Settlement, its Payment (legacy FrmPFSettlement_WIL, _Payment) and PF Data
     // Posting (FrmPFTranInsert_WIL); the pages append setup / employees / list / doc / calc / save / pay

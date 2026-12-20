@@ -65,4 +65,7 @@ export const classic = {
   danger: "#c1272d",
 } as const;
 
+/** Browser-tab title. Portal tabs add the open menu's name after it (ClassicSidebar). */
+export const APP_TITLE = "InfoSky Global IT Solutions LLP";
+
 export default brand;
