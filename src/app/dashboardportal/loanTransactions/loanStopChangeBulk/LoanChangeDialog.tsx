@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -270,11 +271,14 @@ export default function LoanChangeDialog({ open, row, onClose, onSaved, branchId
                   <MenuItem value={loanType}>{loanType}</MenuItem>
                 )}
               </TextField>
-              <TextField select size="small" label="Period" value={periodId} required
-                onChange={(e) => setPeriodId(e.target.value)}
-                helperText={period ? `Code ${period.code}` : " "}>
-                {setup.periods.map((p) => <MenuItem key={p.id} value={String(p.id)}>{periodLabel(p)}</MenuItem>)}
-              </TextField>
+              <Autocomplete size="small" options={setup.periods} value={period ?? null}
+                getOptionLabel={periodLabel} isOptionEqualToValue={(a, b) => a.id === b.id}
+                onChange={(_, p) => setPeriodId(p ? String(p.id) : "")}
+                slotProps={{ listbox: { sx: { fontSize: "0.8rem" } } }}
+                renderInput={(params) => (
+                  <TextField {...params} label="Period" required placeholder="Type name, code or date"
+                    sx={{ "& .MuiInputBase-input": { fontSize: "0.8rem" } }} />
+                )} />
               <FormControlLabel label="Capital Stop" control={
                 <Checkbox checked={allCapStopped} disabled={rows.length === 0}
                   onChange={(e) => bulkStop("cap", e.target.checked)} />} />
