@@ -11,8 +11,14 @@ import React, {
 import {
   Alert,
   Box,
+  Button as MuiButton,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Paper,
   Snackbar,
+  TextField,
   Typography,
 } from "@mui/material";
 import {
@@ -41,7 +47,14 @@ import {
   type HandsComplementRow,
 } from "@/utils/hrmsReportService";
 import { exportChecklistWorkbook } from "./utils/checklistExcel";
-import { ATT_TYPE_LABELS, checklistFilterSchema, excelFilename, mapReportRows } from "./utils/checklistUtils";
+import {
+  ATT_TYPE_LABELS,
+  checklistFilterSchema,
+  excelFilename,
+  filterChecklistRows,
+  mapReportRows,
+  type ChecklistColumnFilters,
+} from "./utils/checklistUtils";
 import type {
   AttendanceReportResponse,
   AttendanceSetupResponse,
@@ -104,6 +117,11 @@ function AttendanceChecklistContent() {
     page: 0,
     pageSize: 25,
   });
+  // Filter popup: column filters in force, and the popup's working copy.
+  // They filter every loaded row, then the grid shows page 1.
+  const [columnFilters, setColumnFilters] = useState<ChecklistColumnFilters>({});
+  const [filterDraft, setFilterDraft] = useState<ChecklistColumnFilters>({});
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
@@ -326,11 +344,46 @@ function AttendanceChecklistContent() {
     [],
   );
 
+  // Rows after the Filter popup — what the grid, Excel and Print show.
+  const visibleRows = useMemo(
+    () => filterChecklistRows(gridRows, columnFilters),
+    [gridRows, columnFilters],
+  );
+  const activeColumnFilterCount = Object.values(columnFilters).filter(
+    (v) => (v ?? "").trim() !== "",
+  ).length;
+
+  const openFilterPopup = () => {
+    setFilterDraft(columnFilters);
+    setFilterOpen(true);
+  };
+  const isNumberColumn = (field: string) =>
+    gridColumns.find((c) => c.field === field)?.type === "number";
+  const draftNumberError = gridColumns.some(
+    (c) =>
+      c.type === "number" &&
+      (filterDraft[c.field as keyof ChecklistColumnFilters] ?? "").trim() !== "" &&
+      Number.isNaN(Number(filterDraft[c.field as keyof ChecklistColumnFilters])),
+  );
+  const submitColumnFilters = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (draftNumberError) return;
+    setColumnFilters(filterDraft);
+    setPaginationModel((m) => ({ ...m, page: 0 }));
+    setFilterOpen(false);
+  };
+  const clearColumnFilters = () => {
+    setFilterDraft({});
+    setColumnFilters({});
+    setPaginationModel((m) => ({ ...m, page: 0 }));
+    setFilterOpen(false);
+  };
+
   // Same styled .xlsx the report pages produce (blue header band, borders,
   // company/branch/period block on top) — see components/reports/exportExcel.
   // Declared after gridColumns: block-scoped consts are not hoisted.
   const handleExportExcel = useCallback(async () => {
-    if (!gridRows.length) return;
+    if (!visibleRows.length) return;
     setExporting(true);
     try {
       const branchName = branchOptions.find(
@@ -356,7 +409,7 @@ function AttendanceChecklistContent() {
       }
       await exportChecklistWorkbook(
         gridColumns as GridColDef<ChecklistGridRow>[],
-        gridRows,
+        visibleRows,
         handsRows,
         excelFilename(searchedRange.from, searchedRange.to),
         {
@@ -371,7 +424,7 @@ function AttendanceChecklistContent() {
       setExporting(false);
     }
   }, [
-    gridRows,
+    visibleRows,
     gridColumns,
     searchedRange,
     branchOptions,
@@ -417,23 +470,34 @@ function AttendanceChecklistContent() {
           <Paper className="p-4">
             <Box className="mb-2 flex items-center justify-between">
               <Typography variant="subtitle1">
-                {gridRows.length} record{gridRows.length === 1 ? "" : "s"} from{" "}
+                {visibleRows.length} record{visibleRows.length === 1 ? "" : "s"} from{" "}
                 {searchedRange.from} to {searchedRange.to}
+                {activeColumnFilterCount > 0
+                  ? ` (${activeColumnFilterCount} filter${activeColumnFilterCount > 1 ? "s" : ""} on, ${gridRows.length} loaded)`
+                  : ""}
               </Typography>
               <Box className="flex gap-2">
+                <Button variant="outline" onClick={openFilterPopup} disabled={!gridRows.length}>
+                  Filter{activeColumnFilterCount > 0 ? ` (${activeColumnFilterCount})` : ""}
+                </Button>
+                {activeColumnFilterCount > 0 ? (
+                  <Button variant="outline" onClick={clearColumnFilters}>
+                    Clear Filters
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   onClick={() => {
                     void handleExportExcel();
                   }}
-                  disabled={!gridRows.length || exporting}
+                  disabled={!visibleRows.length || exporting}
                 >
                   {exporting ? "Exporting..." : "Export to Excel"}
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => window.print()}
-                  disabled={!gridRows.length}
+                  disabled={!visibleRows.length}
                 >
                   Print
                 </Button>
@@ -441,7 +505,7 @@ function AttendanceChecklistContent() {
             </Box>
             <Box sx={{ width: "100%" }}>
               <DataGrid
-                rows={gridRows}
+                rows={visibleRows}
                 columns={gridColumns}
                 getRowId={(row) => row.id}
                 autoHeight
@@ -453,6 +517,50 @@ function AttendanceChecklistContent() {
             </Box>
           </Paper>
         )}
+
+        <Dialog open={filterOpen} onClose={() => setFilterOpen(false)} maxWidth="md" fullWidth>
+          <Box component="form" onSubmit={submitColumnFilters}>
+            <DialogTitle>Filter Attendance Checklist</DialogTitle>
+            <DialogContent>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "1fr 1fr 1fr" },
+                  gap: 2,
+                  pt: 1,
+                }}
+              >
+                {gridColumns.map((c) => {
+                  const key = c.field as keyof ChecklistColumnFilters;
+                  const value = filterDraft[key] ?? "";
+                  const bad =
+                    isNumberColumn(c.field) && value.trim() !== "" && Number.isNaN(Number(value));
+                  return (
+                    <TextField
+                      key={c.field}
+                      size="small"
+                      label={c.headerName}
+                      value={value}
+                      onChange={(e) =>
+                        setFilterDraft((d) => ({ ...d, [key]: e.target.value }))
+                      }
+                      error={bad}
+                      helperText={bad ? "Enter a number" : undefined}
+                      inputMode={isNumberColumn(c.field) ? "decimal" : undefined}
+                    />
+                  );
+                })}
+              </Box>
+            </DialogContent>
+            <DialogActions>
+              <MuiButton onClick={clearColumnFilters}>Clear</MuiButton>
+              <MuiButton onClick={() => setFilterOpen(false)}>Cancel</MuiButton>
+              <MuiButton type="submit" variant="contained" disabled={draftNumberError}>
+                Submit
+              </MuiButton>
+            </DialogActions>
+          </Box>
+        </Dialog>
 
         <Snackbar
           open={snackbar.open}
@@ -473,7 +581,7 @@ function AttendanceChecklistContent() {
           <style>{"@media print { @page { size: landscape; } }"}</style>
           <h1 className="mb-1 text-lg font-semibold">Attendance Checklist</h1>
           <p className="mb-3 text-sm">
-            {searchedRange.from} to {searchedRange.to} — {gridRows.length} records
+            {searchedRange.from} to {searchedRange.to} — {visibleRows.length} records
           </p>
           <table className="w-full border-collapse text-xs">
             <thead>
@@ -489,7 +597,7 @@ function AttendanceChecklistContent() {
               </tr>
             </thead>
             <tbody>
-              {gridRows.map((r) => (
+              {visibleRows.map((r) => (
                 <tr key={r.id}>
                   {gridColumns.map((c) => (
                     <td

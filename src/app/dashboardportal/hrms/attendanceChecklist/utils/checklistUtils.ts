@@ -92,3 +92,30 @@ export const checklistFilterSchema = z
 /** Export filename prefix; exportRowsToExcel appends a timestamp + .xlsx. */
 export const excelFilename = (fromDate: string, toDate: string): string =>
   `attendance-checklist_${fromDate}_${toDate}`;
+
+/** Filter popup values: one entry per grid column field, blank = no filter. */
+export type ChecklistColumnFilters = Partial<Record<keyof Omit<ChecklistGridRow, "id">, string>>;
+
+const NUMBER_FIELDS = new Set<keyof ChecklistGridRow>(["workHrs", "gatePassHrs"]);
+
+/**
+ * Apply the Filter popup to every loaded row (not just the page on screen).
+ * Text columns match "contains", ignoring case; WORK HRS / GATE PASS HRS match
+ * the exact number. All filled-in columns must match.
+ */
+export const filterChecklistRows = (
+  rows: ChecklistGridRow[],
+  filters: ChecklistColumnFilters,
+): ChecklistGridRow[] => {
+  const active = (Object.entries(filters) as [keyof ChecklistGridRow, string | undefined][])
+    .map(([field, value]) => [field, (value ?? "").trim().toLowerCase()] as const)
+    .filter(([, value]) => value !== "");
+  if (!active.length) return rows;
+  return rows.filter((row) =>
+    active.every(([field, value]) => {
+      const cell = row[field];
+      if (NUMBER_FIELDS.has(field)) return Number(cell) === Number(value);
+      return String(cell ?? "").toLowerCase().includes(value);
+    }),
+  );
+};
