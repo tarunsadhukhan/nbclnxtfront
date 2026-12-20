@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Box, Menu, MenuItem, Divider } from "@mui/material";
 import { useRouter } from "next/navigation";
+import { logout } from "@/utils/auth";
 import { LogOut, Key, User, ChevronDown, Building2 } from "lucide-react";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutes } from "@/utils/api";
@@ -66,7 +67,7 @@ export default function ClassicTopBar() {
 
         if (result.status === 401 || result.status === 403) {
           try { localStorage.clear(); } catch { /* ignore */ }
-          window.location.href = "/";
+          void logout("expired");
           return;
         }
         if (result.error) { setError(result.error); return; }
@@ -116,7 +117,7 @@ export default function ClassicTopBar() {
 
   const handleLogout = () => {
     try { localStorage.clear(); } catch { /* ignore */ }
-    router.push("/");
+    void logout();
   };
 
   const items = openMenu ? descendants(openMenu.menuId, 0) : [];

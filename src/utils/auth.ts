@@ -54,19 +54,42 @@ export interface User {
   //   return user !== null
   // }
   
-  export function logout() {
-    if (typeof window === 'undefined') return
-    // Clear localStorage
+  let loggingOut = false
+
+  /**
+   * End the session and go to the login page (`/`).
+   *
+   * access_token / portal_permission_token are httpOnly, so JavaScript cannot
+   * delete them; the backend /authRoutes/logout endpoint clears them. Without
+   * that call the expired cookie stays and the next request silently refreshes
+   * the session, so "logout" would not really log out.
+   *
+   * @param reason "expired" shows the session-expired notice on the login page.
+   */
+  export async function logout(reason?: 'expired' | unknown) {
+    if (typeof window === 'undefined' || loggingOut) return
+    loggingOut = true
+    try {
+      // Dynamic import keeps auth.ts free of an import cycle with api.ts.
+      const { apiRoutes } = await import('./api')
+      await Promise.race([
+        fetch(apiRoutes.LOGOUT, { method: 'POST', credentials: 'include', keepalive: true }),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ])
+    } catch {
+      // Network down: still clear local state and leave the app.
+    }
     localStorage.removeItem('user')
     localStorage.removeItem('user_id')
     localStorage.removeItem('subdomain')
     localStorage.removeItem('selectedCompany')
     localStorage.removeItem('sidebar_selectedCompany')
-    // Clear cookies
+    localStorage.removeItem('sidebar_companies')
+    localStorage.removeItem('last_activity_at')
+    // Non-httpOnly copies, if any
     document.cookie = 'access_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
     document.cookie = 'portal_permission_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
-    // Redirect to home
-    window.location.href = '/'
+    window.location.href = reason === 'expired' ? '/?expired=1' : '/'
   }
 
   /**

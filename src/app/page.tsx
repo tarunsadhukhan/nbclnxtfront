@@ -9,12 +9,19 @@ import { brand } from "@/styles/brand";
 export default function Home() {
 //  const router = useRouter();
   const [subdomain, setSubdomain] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const hostname = window.location.hostname;
       const subdomainPart = hostname.split(".")[0];
       setSubdomain(subdomainPart);
+      // Set by logout("expired") — idle timeout or the server ended the session.
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("expired") === "1") {
+        setExpired(true);
+        window.history.replaceState(null, "", window.location.pathname);
+      }
 
     //   const userCookie = document.cookie
     //     .split("; ")
@@ -59,6 +66,15 @@ export default function Home() {
             </div>
           </div>
         </div>
+        {expired && (
+          <div
+            role="alert"
+            className="rounded-md px-3 py-2 text-sm text-center"
+            style={{ background: "#fff4e5", color: "#663c00", border: "1px solid #ffb74d" }}
+          >
+            Your session expired due to inactivity. Please log in again.
+          </div>
+        )}
         <LoginForm subdomain={subdomain} />
       </div>
     </main>

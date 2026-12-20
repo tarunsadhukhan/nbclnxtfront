@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import SidebarCompaniesGuardClient from '@/components/clientside/SidebarCompaniesGuardClient';
 import SubdomainGuard from '@/components/clientside/SubdomainGuard';
+import SessionGuard from '@/components/clientside/SessionGuard';
 import { AppThemeProvider } from '@/styles/AppThemeProvider';
 import { Toaster } from '@/components/ui/toaster';
 
@@ -47,6 +48,7 @@ export default function RootLayout({
         {/* <AuthProvider>    */}
           <AppThemeProvider>
             <SubdomainGuard />
+            <SessionGuard />
             <SidebarCompaniesGuardClient />
             {children}
             <Toaster />
