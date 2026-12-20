@@ -17,7 +17,7 @@ type PivotRow = { id: string } & Record<string, string | number>;
 const WORK_TYPES = [
   { value: "R", label: "Duty" },
   { value: "O", label: "OT" },
-  { value: "C", label: "Cash" },
+  { value: "C", label: "Voucher" },
   { value: "ALL", label: "All" },
 ];
 

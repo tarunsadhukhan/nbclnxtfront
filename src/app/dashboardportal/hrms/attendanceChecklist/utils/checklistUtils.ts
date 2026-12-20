@@ -12,7 +12,7 @@ import type {
 export const ATT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   R: "Duty",
   O: "OT",
-  C: "Cash",
+  C: "Voucher",
 });
 
 /** Leave rows (att_type L) are not a filter choice, only a display label. */
