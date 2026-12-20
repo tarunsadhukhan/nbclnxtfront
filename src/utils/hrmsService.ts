@@ -768,9 +768,25 @@ export const fetchAttendanceList = async (
     eb_no?: string;
     attendance_type?: string;
     status_id?: number | string;
+    // Filter-popup columns + server-side sort (cover every page, not just the one shown)
+    worker_name?: string;
+    spell?: string;
+    worked_department?: string;
+    worked_designation?: string;
+    working_hours?: string;
+    idle_hours?: string;
+    sort_by?: string;
+    sort_dir?: "asc" | "desc";
   },
 ) => {
   const qs = new URLSearchParams({ branch_id: String(branchId) });
+  for (const key of [
+    "worker_name", "spell", "worked_department", "worked_designation",
+    "working_hours", "idle_hours", "sort_by", "sort_dir",
+  ] as const) {
+    const value = params?.[key];
+    if (value) qs.set(key, String(value));
+  }
   if (params?.page) qs.set("page", String(params.page));
   if (params?.page_size) qs.set("page_size", String(params.page_size));
   if (params?.search) qs.set("search", params.search);

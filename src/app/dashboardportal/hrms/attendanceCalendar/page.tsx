@@ -2,8 +2,11 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { GridColDef, GridPaginationModel } from "@mui/x-data-grid";
-import { Snackbar, Alert, Chip, TextField, MenuItem, Stack } from "@mui/material";
+import { GridColDef, GridPaginationModel, GridSortModel } from "@mui/x-data-grid";
+import {
+  Snackbar, Alert, Chip, TextField, MenuItem, Stack, Button,
+  Dialog, DialogTitle, DialogContent, DialogActions, Box,
+} from "@mui/material";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import { fetchAttendanceList } from "@/utils/hrmsService";
@@ -32,6 +35,39 @@ const formatDDMMYYYY = (value: unknown): string => {
 const usableDate = (value: string) =>
   value && Number(value.slice(0, 4)) >= 1900 ? value : undefined;
 
+/** Every column the Filter popup can filter on. Applied only on Submit. */
+type AttendanceFilters = {
+  fromDate: string;
+  toDate: string;
+  ebNo: string;
+  workerName: string;
+  spell: string;
+  attendanceType: string;
+  department: string;
+  designation: string;
+  workingHours: string;
+  idleHours: string;
+  statusId: string;
+};
+
+// Default to the last 7 days — the branch holds years of attendance, so an
+// unfiltered list is neither useful nor cheap.
+const defaultFilters = (): AttendanceFilters => ({
+  fromDate: lastDaysRange(7).from,
+  toDate: lastDaysRange(7).to,
+  ebNo: "",
+  workerName: "",
+  spell: "",
+  attendanceType: "",
+  department: "",
+  designation: "",
+  workingHours: "",
+  idleHours: "",
+  statusId: "",
+});
+
+const FIRST_PAGE = (pageSize: number): GridPaginationModel => ({ page: 0, pageSize });
+
 export default function AttendanceCalendarPage() {
   const router = useRouter();
   const { selectedCompany, selectedBranches } = useSidebarContext();
@@ -53,12 +89,11 @@ export default function AttendanceCalendarPage() {
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [branchId, setBranchId] = useState<string>("");
-  // Default to the last 7 days — the branch holds years of attendance, so an
-  // unfiltered list is neither useful nor cheap.
-  const [fromDate, setFromDate] = useState<string>(() => lastDaysRange(7).from);
-  const [toDate, setToDate] = useState<string>(() => lastDaysRange(7).to);
-  const [ebNo, setEbNo] = useState<string>("");
-  const [statusId, setStatusId] = useState<string>("");
+  // Filters in force (sent to the server) and the popup's working copy.
+  const [filters, setFilters] = useState<AttendanceFilters>(defaultFilters);
+  const [draft, setDraft] = useState<AttendanceFilters>(defaultFilters);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sortModel, setSortModel] = useState<GridSortModel>([]);
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
     message: string;
@@ -80,10 +115,19 @@ export default function AttendanceCalendarPage() {
         page: paginationModel.page + 1,
         page_size: paginationModel.pageSize,
         search: searchQuery || undefined,
-        from_date: usableDate(fromDate),
-        to_date: usableDate(toDate),
-        eb_no: ebNo || undefined,
-        status_id: statusId || undefined,
+        from_date: usableDate(filters.fromDate),
+        to_date: usableDate(filters.toDate),
+        eb_no: filters.ebNo.trim() || undefined,
+        worker_name: filters.workerName.trim() || undefined,
+        spell: filters.spell.trim() || undefined,
+        attendance_type: filters.attendanceType || undefined,
+        worked_department: filters.department.trim() || undefined,
+        worked_designation: filters.designation.trim() || undefined,
+        working_hours: filters.workingHours.trim() || undefined,
+        idle_hours: filters.idleHours.trim() || undefined,
+        status_id: filters.statusId || undefined,
+        sort_by: sortModel[0]?.field,
+        sort_dir: sortModel[0]?.sort ?? undefined,
       });
       if (error || !data) {
         throw new Error(error || "Failed to fetch attendance records");
@@ -110,10 +154,8 @@ export default function AttendanceCalendarPage() {
     paginationModel.page,
     paginationModel.pageSize,
     searchQuery,
-    fromDate,
-    toDate,
-    ebNo,
-    statusId,
+    filters,
+    sortModel,
   ]);
 
   useEffect(() => {
@@ -200,6 +242,53 @@ export default function AttendanceCalendarPage() {
     [router],
   );
 
+  // Sorting, searching or filtering always starts again from page 1.
+  const handleSortModelChange = useCallback((model: GridSortModel) => {
+    setSortModel(model);
+    setPaginationModel((m) => FIRST_PAGE(m.pageSize));
+  }, []);
+
+  const openFilterPopup = useCallback(() => {
+    setDraft(filters);
+    setFilterOpen(true);
+  }, [filters]);
+
+  const draftDateError =
+    draft.fromDate && draft.toDate && draft.fromDate > draft.toDate
+      ? "From Date is after To Date"
+      : "";
+  const hoursError = (v: string) =>
+    v.trim() && Number.isNaN(Number(v)) ? "Enter a number" : "";
+
+  const submitFilters = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (draftDateError || hoursError(draft.workingHours) || hoursError(draft.idleHours)) return;
+    setFilters(draft);
+    setPaginationModel((m) => FIRST_PAGE(m.pageSize));
+    setFilterOpen(false);
+  };
+
+  const clearFilters = () => {
+    const reset = defaultFilters();
+    setDraft(reset);
+    setFilters(reset);
+    setPaginationModel((m) => FIRST_PAGE(m.pageSize));
+    setFilterOpen(false);
+  };
+
+  // Filters set beyond the default date range, shown beside the Filter button.
+  const activeFilterCount = useMemo(() => {
+    const base = defaultFilters();
+    return (Object.keys(filters) as (keyof AttendanceFilters)[]).filter(
+      (k) => k !== "fromDate" && k !== "toDate" && filters[k] !== base[k],
+    ).length;
+  }, [filters]);
+
+  const setDraftField =
+    (key: keyof AttendanceFilters) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setDraft((d) => ({ ...d, [key]: e.target.value }));
+
   const isRowEditable = useCallback(
     (row: AttendanceListRow) => row.status_id !== 3 && row.status_id !== 4,
     [],
@@ -216,9 +305,17 @@ export default function AttendanceCalendarPage() {
         paginationModel={paginationModel}
         onPaginationModelChange={setPaginationModel}
         loading={loading}
+        sortingMode="server"
+        sortModel={sortModel}
+        onSortModelChange={handleSortModelChange}
+        onFilterClick={openFilterPopup}
+        disableColumnFilter
         search={{
           value: searchQuery,
-          onChange: (e) => setSearchQuery(e.target.value),
+          onChange: (e) => {
+            setSearchQuery(e.target.value);
+            setPaginationModel((m) => FIRST_PAGE(m.pageSize));
+          },
           placeholder: "Search by worker name...",
         }}
         createAction={{ label: "Mark Attendance", onClick: handleCreate }}
@@ -243,49 +340,115 @@ export default function AttendanceCalendarPage() {
                 ))}
               </TextField>
             ) : null}
-            <TextField
-              size="small"
-              label="From Date"
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-              sx={{ minWidth: 150 }}
-            />
-            <TextField
-              size="small"
-              label="To Date"
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-              sx={{ minWidth: 150 }}
-            />
-            <TextField
-              size="small"
-              label="Employee Code"
-              value={ebNo}
-              onChange={(e) => setEbNo(e.target.value)}
-              sx={{ minWidth: 140 }}
-            />
-            <TextField
-              select
-              size="small"
-              label="Status"
-              value={statusId}
-              onChange={(e) => setStatusId(e.target.value)}
-              sx={{ minWidth: 160 }}
-            >
-              <MenuItem value="">All</MenuItem>
-              {STATUS_FILTER_OPTIONS.map((s) => (
-                <MenuItem key={s.id} value={String(s.id)}>
-                  {s.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            <Button size="small" variant="outlined" onClick={openFilterPopup}>
+              Filter
+            </Button>
+            <Box component="span" sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
+              {formatDDMMYYYY(filters.fromDate) || "…"} to {formatDDMMYYYY(filters.toDate) || "…"}
+              {activeFilterCount > 0 ? ` · ${activeFilterCount} more filter${activeFilterCount > 1 ? "s" : ""}` : ""}
+            </Box>
+            {activeFilterCount > 0 ? (
+              <Button size="small" onClick={clearFilters}>
+                Clear Filters
+              </Button>
+            ) : null}
           </Stack>
         }
       />
+
+      <Dialog open={filterOpen} onClose={() => setFilterOpen(false)} maxWidth="sm" fullWidth>
+        <Box component="form" onSubmit={submitFilters}>
+          <DialogTitle>Filter Attendance</DialogTitle>
+          <DialogContent>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                gap: 2,
+                pt: 1,
+              }}
+            >
+              <TextField
+                size="small"
+                label="From Date"
+                type="date"
+                value={draft.fromDate}
+                onChange={setDraftField("fromDate")}
+                error={Boolean(draftDateError)}
+                helperText={draftDateError}
+                InputLabelProps={{ shrink: true }}
+              />
+              <TextField
+                size="small"
+                label="To Date"
+                type="date"
+                value={draft.toDate}
+                onChange={setDraftField("toDate")}
+                error={Boolean(draftDateError)}
+                InputLabelProps={{ shrink: true }}
+              />
+              <TextField size="small" label="EB No" value={draft.ebNo} onChange={setDraftField("ebNo")} />
+              <TextField size="small" label="Worker Name" value={draft.workerName} onChange={setDraftField("workerName")} />
+              <TextField size="small" label="Spell" value={draft.spell} onChange={setDraftField("spell")} />
+              <TextField
+                select
+                size="small"
+                label="Attendance Type"
+                value={draft.attendanceType}
+                onChange={setDraftField("attendanceType")}
+              >
+                <MenuItem value="">All</MenuItem>
+                {ATTENDANCE_TYPE_OPTIONS.map((t) => (
+                  <MenuItem key={t.value} value={t.value}>
+                    {t.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField size="small" label="Department" value={draft.department} onChange={setDraftField("department")} />
+              <TextField size="small" label="Designation" value={draft.designation} onChange={setDraftField("designation")} />
+              <TextField
+                size="small"
+                label="Work Hrs"
+                value={draft.workingHours}
+                onChange={setDraftField("workingHours")}
+                error={Boolean(hoursError(draft.workingHours))}
+                helperText={hoursError(draft.workingHours)}
+                inputMode="decimal"
+              />
+              <TextField
+                size="small"
+                label="Gate Pass Hrs"
+                value={draft.idleHours}
+                onChange={setDraftField("idleHours")}
+                error={Boolean(hoursError(draft.idleHours))}
+                helperText={hoursError(draft.idleHours)}
+                inputMode="decimal"
+              />
+              <TextField
+                select
+                size="small"
+                label="Status"
+                value={draft.statusId}
+                onChange={setDraftField("statusId")}
+              >
+                <MenuItem value="">All</MenuItem>
+                {STATUS_FILTER_OPTIONS.map((st) => (
+                  <MenuItem key={st.id} value={String(st.id)}>
+                    {st.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={clearFilters}>Clear</Button>
+            <Button onClick={() => setFilterOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="contained">
+              Submit
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       <Snackbar
         open={snackbar.open}

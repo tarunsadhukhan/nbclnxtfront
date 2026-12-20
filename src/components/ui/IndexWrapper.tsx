@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, TextField, Tooltip, IconButton, Typography, Stack } from "@mui/material";
-import { DataGrid, GridColDef, GridFilterModel, GridPaginationModel, GridRenderCellParams, GridValidRowModel } from "@mui/x-data-grid";
+import { DataGrid, GridColDef, GridFilterModel, GridPaginationModel, GridSortModel, GridRenderCellParams, GridValidRowModel } from "@mui/x-data-grid";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Eye, Edit, Plus, Pencil, RefreshCw, FileSpreadsheet, Printer, Columns3, Filter, X, Search, Eraser,
@@ -75,6 +75,15 @@ type IndexWrapperProps<RowType extends GridValidRowModel & { id?: string | numbe
   filterMode?: "client" | "server";
   filterModel?: GridFilterModel;
   onFilterModelChange?: (model: GridFilterModel) => void;
+  /** Server-side sorting support — with "server", sorting covers every page, not just the rows shown */
+  sortingMode?: "client" | "server";
+  sortModel?: GridSortModel;
+  onSortModelChange?: (model: GridSortModel) => void;
+  /** Classic toolbar "Filter" button: when given, it calls this (e.g. to open a
+   *  filter popup) instead of showing/hiding the filter bar. */
+  onFilterClick?: () => void;
+  /** Hide the grid's own column-menu filter (it only filters the rows on screen). */
+  disableColumnFilter?: boolean;
 };
 
 function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number }>({
@@ -101,6 +110,11 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
   filterMode,
   filterModel,
   onFilterModelChange,
+  sortingMode,
+  sortModel,
+  onSortModelChange,
+  onFilterClick,
+  disableColumnFilter,
 }: IndexWrapperProps<RowType>) {
   const sidebarContext = useSidebarContextSafe();
   const hasMenuAccess = sidebarContext?.hasMenuAccess ?? (() => true);
@@ -302,10 +316,10 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
       { label: "Export Excel", icon: <FileSpreadsheet size={ICON} color={classic.ok} />, onClick: exportExcel, disabled: rows.length === 0 },
       { label: "Print", icon: <Printer size={ICON} color={classic.text} />, onClick: () => window.print() },
       { label: "Columns", icon: <Columns3 size={ICON} color={classic.accent} />, onClick: () => setShowGridToolbar((v) => !v), active: showGridToolbar, separatorBefore: true },
-      { label: "Filter", icon: <Filter size={ICON} color={classic.accent} />, onClick: () => setShowFilterBar((v) => !v), active: showFilterBar },
+      { label: "Filter", icon: <Filter size={ICON} color={classic.accent} />, onClick: onFilterClick ?? (() => setShowFilterBar((v) => !v)), active: onFilterClick ? false : showFilterBar },
       { label: "Close", icon: <X size={ICON} color={classic.danger} />, onClick: () => router.push("/dashboardportal"), separatorBefore: true },
     ];
-  }, [createAction, createAllowed, selectedRow, isRowEditable, onEdit, onView, canEdit, canView, exportExcel, rows.length, showGridToolbar, showFilterBar, router]);
+  }, [createAction, createAllowed, selectedRow, isRowEditable, onEdit, onView, canEdit, canView, exportExcel, rows.length, showGridToolbar, showFilterBar, onFilterClick, router]);
 
   if (isClassic) {
     const classicFilterBar = showFilterBar ? (
@@ -347,6 +361,10 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
             filterMode={filterMode}
             filterModel={filterModel}
             onFilterModelChange={onFilterModelChange}
+            sortingMode={sortingMode}
+            sortModel={sortModel}
+            onSortModelChange={onSortModelChange}
+            disableColumnFilter={disableColumnFilter}
             showToolbar={showGridToolbar}
             hideFooter
             rowHeight={26}
@@ -427,6 +445,10 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
           filterMode={filterMode}
           filterModel={filterModel}
           onFilterModelChange={onFilterModelChange}
+          sortingMode={sortingMode}
+          sortModel={sortModel}
+          onSortModelChange={onSortModelChange}
+          disableColumnFilter={disableColumnFilter}
         />
 
         {children}
