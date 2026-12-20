@@ -90,11 +90,20 @@ type ListState = {
 let savedListState: ListState | null = null;
 const readListState = (): Partial<ListState> | null => savedListState;
 
+/** The setup endpoint labels a sub-department "SUB (DEPARTMENT)"; the list
+ *  (and its filter) use the plain sub-department name. */
+const subDeptName = (label: string) => label.replace(/\s*\([^()]*\)\s*$/, "").trim();
+
 /** Unique, sorted names for a master-data dropdown. */
 const uniqueNames = (names: (string | null | undefined)[]) =>
   Array.from(new Set(names.map((n) => (n ?? "").trim()).filter(Boolean))).sort((a, b) =>
     a.localeCompare(b),
   );
+
+/** Dropdown list items in the Filter popup use the field label size
+ *  (theme MuiInputLabel / MuiOutlinedInput: 12.5); MUI lists default to 16. */
+const LABEL_FONT = 12.5;
+const dropdownItemSx = { fontSize: LABEL_FONT, minHeight: 30 };
 
 /** Searchable dropdown of master names: type to narrow the list, pick one. */
 function MasterFilterSelect({
@@ -117,7 +126,10 @@ function MasterFilterSelect({
       value={value || null}
       onChange={(_, v) => onChange(v ?? "")}
       noOptionsText="No match"
-      renderInput={(params) => <TextField {...params} label={label} placeholder="All" />}
+      slotProps={{ listbox: { sx: { "& .MuiAutocomplete-option": dropdownItemSx } } }}
+      renderInput={(params) => (
+        <TextField {...params} label={label} placeholder="All" />
+      )}
     />
   );
 }
@@ -215,7 +227,7 @@ export default function AttendanceCalendarPage() {
   const draftSubDeptId = useMemo(
     () =>
       subDeptOptions.find(
-        (d) => d.sub_dept_desc.trim().toLowerCase() === draft.department.trim().toLowerCase(),
+        (d) => subDeptName(d.sub_dept_desc).toLowerCase() === draft.department.trim().toLowerCase(),
       )?.sub_dept_id,
     [subDeptOptions, draft.department],
   );
@@ -240,7 +252,7 @@ export default function AttendanceCalendarPage() {
 
   const spellNames = useMemo(() => uniqueNames(spellOptions.map((s) => s.spell_name)), [spellOptions]);
   const deptNames = useMemo(
-    () => uniqueNames(subDeptOptions.map((d) => d.sub_dept_desc)),
+    () => uniqueNames(subDeptOptions.map((d) => subDeptName(d.sub_dept_desc))),
     [subDeptOptions],
   );
 
@@ -545,9 +557,9 @@ export default function AttendanceCalendarPage() {
                 value={draft.attendanceType}
                 onChange={setDraftField("attendanceType")}
               >
-                <MenuItem value="">All</MenuItem>
+                <MenuItem value="" sx={dropdownItemSx}>All</MenuItem>
                 {ATTENDANCE_TYPE_OPTIONS.map((t) => (
-                  <MenuItem key={t.value} value={t.value}>
+                  <MenuItem key={t.value} value={t.value} sx={dropdownItemSx}>
                     {t.label}
                   </MenuItem>
                 ))}
@@ -596,9 +608,9 @@ export default function AttendanceCalendarPage() {
                 value={draft.statusId}
                 onChange={setDraftField("statusId")}
               >
-                <MenuItem value="">All</MenuItem>
+                <MenuItem value="" sx={dropdownItemSx}>All</MenuItem>
                 {STATUS_FILTER_OPTIONS.map((st) => (
-                  <MenuItem key={st.id} value={String(st.id)}>
+                  <MenuItem key={st.id} value={String(st.id)} sx={dropdownItemSx}>
                     {st.label}
                   </MenuItem>
                 ))}

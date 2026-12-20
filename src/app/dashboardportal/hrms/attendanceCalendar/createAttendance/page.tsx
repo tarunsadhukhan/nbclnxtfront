@@ -155,6 +155,7 @@ function CreateAttendanceContent() {
     applySpell,
     selectDepartment,
     selectDesignation,
+    reloadDetail,
   } = useAttendanceForm({ coId: coId ?? "", defaultBranchId, mode, id });
 
   const [saving, setSaving] = useState(false);
@@ -338,11 +339,12 @@ function CreateAttendanceContent() {
   }, [pwInput]);
 
   const cancelModify = useCallback(() => {
-    // Discard the unsaved changes by reloading the record.
+    // Discard the unsaved changes by re-reading the record from the server.
+    // No page reload, so the list's filters survive.
     setModifying(false);
     setModifyPassword("");
-    window.location.reload();
-  }, []);
+    reloadDetail();
+  }, [reloadDetail]);
 
   const handleModifySubmit = useCallback(async () => {
     if (!id) return;

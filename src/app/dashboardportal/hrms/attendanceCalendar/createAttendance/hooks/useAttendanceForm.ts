@@ -83,6 +83,9 @@ export function useAttendanceForm(params: {
     payable: string | null;
   } | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  // Bumped to reload the record from the server (e.g. Modify → Cancel).
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadDetail = useCallback(() => setReloadKey((k) => k + 1), []);
   const [error, setError] = useState<string | null>(null);
 
   const updateField = useCallback(
@@ -205,7 +208,7 @@ export function useAttendanceForm(params: {
     return () => {
       cancelled = true;
     };
-  }, [id, mode, defaultBranchId, loadDesignations]);
+  }, [id, mode, defaultBranchId, loadDesignations, reloadKey]);
 
   const markWorkerInvalid = useCallback(() => {
     setWorkerName("");
@@ -341,5 +344,6 @@ export function useAttendanceForm(params: {
     applySpell,
     selectDepartment,
     selectDesignation,
+    reloadDetail,
   };
 }

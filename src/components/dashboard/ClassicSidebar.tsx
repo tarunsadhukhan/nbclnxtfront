@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@mui/material";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Menu } from "lucide-react";
 import { normalisePortalPath } from "@/utils/portalPermissions";
 import { useSidebarContext, type MenuItem } from "@/components/dashboard/sidebarContext";
@@ -67,10 +67,20 @@ const tabNameFor = (menuPath: string) => `portal:${normalisePortalPath(menuPath)
  * without `noopener` on purpose: they must stay in one browsing-context group,
  * or they can't find each other by name.
  */
-function openMenuTab(menuPath: string) {
+function openMenuTab(
+  menuPath: string,
+  activePath: string,
+  navigateHere: (url: string) => void,
+) {
   const url = `/dashboardportal/${menuPath.replace(/^\/+/, "")}`;
   const name = tabNameFor(menuPath);
-  if (window.name === name) return; // this tab already shows the menu
+  if (window.name === name) {
+    // This is the menu's own tab. If it has moved on to a page inside the
+    // menu (e.g. a create/edit form), go back to the menu page in place;
+    // client-side, so the list keeps its filters.
+    if (normalisePortalPath(menuPath) !== activePath) navigateHere(url);
+    return;
+  }
   const win = window.open("", name);
   if (!win) {
     window.open(url, "_blank"); // fallback if the named open was refused
@@ -96,6 +106,7 @@ interface TreeNodeProps {
 }
 
 function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, showTip, hideTip }: TreeNodeProps) {
+  const router = useRouter();
   const kids = childrenOf(menu.menu_id);
   const isOpen = expanded.includes(menu.menu_id);
   const isActive = Boolean(menu.menu_path) && normalisePortalPath(menu.menu_path) === activePath;
@@ -166,7 +177,7 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, sho
             menu.menu_path
               ? // every menu / sub-menu opens in its own browser tab, or
                 // brings that tab forward if it is already open (user, 2026-12-20)
-                openMenuTab(menu.menu_path)
+                openMenuTab(menu.menu_path, activePath, (url) => router.push(url))
               : kids.length > 0 && onToggle(menu.menu_id)
           }
           sx={{

@@ -20,6 +20,10 @@ export interface KeyField {
   kind: "date" | "select";
   /** A blank select is a valid key (legacy entries saved without one). */
   optional?: boolean;
+  /** select: only options whose group (comma list, or "*") holds this key's value; changing that key clears this one. */
+  filterBy?: string;
+  /** Value of a new entry. */
+  default?: string;
 }
 
 export interface Column {
@@ -34,6 +38,16 @@ export interface Column {
   filterBy?: string;
   calc?: (v: Record<string, string>) => number;
   width?: number;
+  /** num: a blank cell is refused (a typed 0 is fine). */
+  required?: boolean;
+}
+
+/** Header inputs plus a button that changes every line at once (legacy Revise, or a rate copied to all lines). */
+export interface Tool {
+  label: string;
+  inputs: { key: string; label: string }[];
+  /** New lines, or a message saying what is missing. */
+  apply: (rows: GridRow[], input: Record<string, string>) => GridRow[] | string;
 }
 
 export interface DocForm {
@@ -51,6 +65,11 @@ export interface DocForm {
   searchPlaceholder: string;
   /** Screens that are one list (no key): the list shows one row that opens it. */
   single?: boolean;
+  tools?: Tool[];
+  /** Exactly one line, always shown: no Fill / Add / remove (single-employee forms). */
+  oneLine?: boolean;
+  /** Lines loaded from a saved entry can't be changed or removed, only new ones added (legacy Work Type Master). */
+  lockSaved?: boolean;
 }
 
 export interface DocRow {
@@ -69,6 +88,10 @@ export interface DocData {
   candidates?: Option[];
   editable: boolean;
   note: string;
+  /** Read-only facts shown under the key fields, e.g. the previous rate. */
+  info?: { label: string; value: string | number | null }[];
+  /** Defaults of a new line worked out by the server (e.g. the previous DA Hour). */
+  newRow?: ApiLine;
 }
 
 /** One grid line; values are kept as typed: numbers as strings, flags "Y" / "N". */
@@ -77,6 +100,8 @@ export interface GridRow {
   id?: string;
   ecode?: string;
   ename?: string;
+  /** Loaded from the saved entry (see DocForm.lockSaved). */
+  saved?: boolean;
   v: Record<string, string>;
 }
 
@@ -98,9 +123,11 @@ export function toRow(form: DocForm, line: ApiLine): GridRow {
   };
 }
 
-export function blankRow(form: DocForm): GridRow {
+export function blankRow(form: DocForm, defaults?: ApiLine): GridRow {
   const line: ApiLine = {};
-  for (const c of form.columns) line[c.key] = form.newRow?.[c.key] ?? (c.kind === "flag" ? "N" : "");
+  for (const c of form.columns) {
+    line[c.key] = defaults?.[c.key] ?? form.newRow?.[c.key] ?? (c.kind === "flag" ? "N" : "");
+  }
   return toRow(form, line);
 }
 
@@ -124,6 +151,7 @@ export function checkRows(form: DocForm, rows: GridRow[]): string | null {
   for (const [i, r] of rows.entries()) {
     for (const c of form.columns) {
       if (c.kind !== "num") continue;
+      if (c.required && String(r.v[c.key] ?? "").trim() === "") return `Please Enter ${c.label} in Line No - ${i + 1}`;
       const n = Number(r.v[c.key] || 0);
       const lo = c.min ?? 0;
       const hi = c.max ?? 99999999.99;

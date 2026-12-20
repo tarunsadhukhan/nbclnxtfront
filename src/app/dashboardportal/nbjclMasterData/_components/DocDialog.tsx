@@ -12,7 +12,7 @@ import { entryGridCellColorsSx, fullScreenBesideSidebar, handleGridEnterKey } fr
 import { apiRoutesPortalMasters } from "@/utils/api";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { blankRow, cellValue, checkRows, toApi, toRow } from "./docForms";
-import type { ApiLine, Column, DocData, DocForm, DocRow, GridRow, Option, Options } from "./docForms";
+import type { ApiLine, Column, DocData, DocForm, DocRow, GridRow, KeyField, Option, Options } from "./docForms";
 
 const cellSx = { border: "1px solid", borderColor: "divider", py: 0.5, px: 1, whiteSpace: "nowrap" } as const;
 const headCellSx = { ...cellSx, fontWeight: 600, backgroundColor: "action.hover" } as const;
@@ -55,7 +55,9 @@ interface LineProps {
   onRemove: (k: number) => void;
 }
 
-const Line = memo(function Line({ form, row, no, options, keyValues, readOnly, onChange, onRemove }: LineProps) {
+const Line = memo(function Line({ form, row, no, options, keyValues, readOnly: docReadOnly, onChange, onRemove }: LineProps) {
+  const readOnly = docReadOnly || (form.lockSaved === true && row.saved === true);
+  const removable = !docReadOnly && !readOnly && !form.oneLine;
   return (
     <TableRow>
       <TableCell sx={cellSx}>{no}</TableCell>
@@ -102,11 +104,13 @@ const Line = memo(function Line({ form, row, no, options, keyValues, readOnly, o
           </TableCell>
         );
       })}
-      {!readOnly && (
+      {!docReadOnly && (
         <TableCell align="center" sx={cellSx}>
-          <IconButton size="small" color="error" onClick={() => onRemove(row.k)} aria-label={`Remove line ${no}`}>
-            <DeleteIcon size={16} />
-          </IconButton>
+          {removable && (
+            <IconButton size="small" color="error" onClick={() => onRemove(row.k)} aria-label={`Remove line ${no}`}>
+              <DeleteIcon size={16} />
+            </IconButton>
+          )}
         </TableCell>
       )}
     </TableRow>
@@ -137,13 +141,16 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; severity: "error" | "info" } | null>(null);
+  const [toolInput, setToolInput] = useState<Record<string, string>>({});
   const fail = useCallback(
     (e: unknown) => setMessage({ text: e instanceof Error ? e.message : String(e), severity: "error" }),
     [],
   );
 
   const readOnly = loaded != null && !loaded.editable;
-  const keysReady = form.keys.every((k) => k.optional || keyValues[k.key]);
+  // A blank optional key (old-program entries saved without one) only when opened from the list: a new entry
+  // waits for every key, so it doesn't open (and lock) such an entry before the user picks one.
+  const keysReady = form.keys.every((k) => keyValues[k.key] || (k.optional && doc));
 
   const call = useCallback(
     async <T,>(part: string, params: Record<string, string> = {}, method = "GET", body?: unknown): Promise<T> => {
@@ -163,8 +170,9 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
     setLoaded(null);
     setRows([]);
     const start: Record<string, string> = {};
-    for (const k of form.keys) start[k.key] = doc ? String(doc[k.key] ?? "") : k.kind === "date" ? todayIso() : "";
+    for (const k of form.keys) start[k.key] = (doc ? String(doc[k.key] ?? "") : k.default ?? "") || (k.kind === "date" ? todayIso() : "");
     setKeyValues(start);
+    setToolInput({});
     setLoading(true);
     call<{ data: Options }>("setup")
       .then((s) => !cancelled && setOptions(s.data))
@@ -183,9 +191,12 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
       .then(({ data }) => {
         if (cancelled) return;
         setLoaded(data);
-        if (data.lines.length === 0) return;
+        if (data.lines.length === 0) {
+          if (form.oneLine) setRows([blankRow(form, data.newRow)]);
+          return;
+        }
         setEditing(form.keys.length > 0);
-        setRows(data.lines.map((l) => toRow(form, l)));
+        setRows(data.lines.map((l) => ({ ...toRow(form, l), saved: true })));
         if (!doc && data.editable && form.keys.length > 0) {
           setMessage({ text: "This entry already exists, so it was opened for editing.", severity: "info" });
         }
@@ -200,8 +211,16 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
     // the lines belong to the key they were entered for
     setRows([]);
     setLoaded(null);
-    setKeyValues((kv) => ({ ...kv, [key]: value }));
+    setKeyValues((kv) => {
+      const next = { ...kv, [key]: value };
+      for (const k of form.keys) if (k.filterBy === key) next[k.key] = "";
+      return next;
+    });
   };
+  const keyOptions = (k: KeyField) =>
+    (options[k.key] ?? []).filter(
+      (o) => !k.filterBy || !o.group || o.group === "*" || o.group.split(",").includes(keyValues[k.filterBy]),
+    );
   const changeRow = useCallback((k: number, key: string, value: string) => {
     setRows((prev) => prev.map((r) => {
       if (r.k !== k) return r;
@@ -305,7 +324,8 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
                       />
                     ) : (
                       <Autocomplete
-                        key={k.key} autoHighlight disabled={editing} size="small" options={options[k.key] ?? []}
+                        key={k.key} autoHighlight disabled={editing} size="small" options={keyOptions(k)}
+                        filterOptions={filterOptions}
                         value={(options[k.key] ?? []).find((o) => o.value === keyValues[k.key])
                           ?? (keyValues[k.key] ? { value: keyValues[k.key], label: keyValues[k.key] } : null)}
                         onChange={(_, v) => setKey(k.key, v?.value ?? "")}
@@ -316,7 +336,38 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
                   )}
                 </Box>
               )}
-              {!readOnly && (
+              {loaded?.info && loaded.info.length > 0 && (
+                <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+                  {loaded.info.map((f) => (
+                    <TextField
+                      key={f.label} size="small" label={f.label} value={f.value ?? ""} disabled
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  ))}
+                </Box>
+              )}
+              {!readOnly && form.tools?.map((t) => (
+                <Box key={t.label} sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+                  {t.inputs.map((inp) => (
+                    <TextField
+                      key={inp.key} type="number" size="small" label={inp.label} value={toolInput[inp.key] ?? ""}
+                      InputLabelProps={{ shrink: true }} sx={{ width: 160 }}
+                      onChange={(e) => setToolInput((x) => ({ ...x, [inp.key]: e.target.value }))}
+                    />
+                  ))}
+                  <Button
+                    variant="outlined" disabled={rows.length === 0}
+                    onClick={() => {
+                      const out = t.apply(rows, toolInput);
+                      if (typeof out === "string") fail(out);
+                      else setRows(out);
+                    }}
+                  >
+                    {t.label}
+                  </Button>
+                </Box>
+              ))}
+              {!readOnly && !form.oneLine && (
                 <Box sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
                   {loaded?.fill != null && (
                     <Button variant="outlined" onClick={fill} disabled={saving}>Fill</Button>
@@ -329,10 +380,10 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
                       renderInput={(params) => <TextField {...params} label="Add Employee" />}
                     />
                   )}
-                  {form.lines === "free" && (
+                  {form.lines === "free" && !form.oneLine && (
                     <Button
                       variant="outlined" startIcon={<Plus size={16} />} disabled={!loaded}
-                      onClick={() => setRows((prev) => [...prev, blankRow(form)])}
+                      onClick={() => setRows((prev) => [...prev, blankRow(form, loaded?.newRow)])}
                     >
                       Add Row
                     </Button>
@@ -350,9 +401,9 @@ export default function DocDialog({ form, open, branchId, doc, onClose, onSaved 
                 >
                   <TableHead>
                     <TableRow>
-                      <TableCell sx={{ ...headCellSx, width: 48 }}>SlNo</TableCell>
-                      {form.lines === "pick" && <TableCell sx={headCellSx}>E. Code</TableCell>}
-                      {form.lines === "pick" && <TableCell sx={{ ...headCellSx, minWidth: 180 }}>E. Name</TableCell>}
+                      <TableCell sx={{ ...headCellSx, width: 48 }}>S.No.</TableCell>
+                      {form.lines === "pick" && <TableCell sx={headCellSx}>E.Code</TableCell>}
+                      {form.lines === "pick" && <TableCell sx={{ ...headCellSx, minWidth: 180 }}>E.Name</TableCell>}
                       {form.columns.map((c) => (
                         <TableCell
                           key={c.key} sx={headCellSx}
