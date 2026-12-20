@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@mui/material";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronRight, Menu } from "lucide-react";
 import { normalisePortalPath } from "@/utils/portalPermissions";
 import { useSidebarContext, type MenuItem } from "@/components/dashboard/sidebarContext";
@@ -70,7 +70,6 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, sho
   const isOpen = expanded.includes(menu.menu_id);
   const isActive = Boolean(menu.menu_path) && normalisePortalPath(menu.menu_path) === activePath;
   const isSection = depth === 0;
-  const router = useRouter();
 
   return (
     <>
@@ -135,7 +134,8 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, sho
           type="button"
           onClick={() =>
             menu.menu_path
-              ? router.push(`/dashboardportal/${menu.menu_path}`)
+              ? // every menu / sub-menu opens in a new browser tab (user, 2026-12-20)
+                window.open(`/dashboardportal/${menu.menu_path}`, "_blank", "noopener")
               : kids.length > 0 && onToggle(menu.menu_id)
           }
           sx={{

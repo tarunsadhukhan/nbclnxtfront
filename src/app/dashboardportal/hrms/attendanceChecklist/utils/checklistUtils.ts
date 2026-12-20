@@ -10,7 +10,7 @@ import type {
 
 /** attendance_type codes → readable labels (see vowerp3be mobileapp models). */
 export const ATT_TYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  R: "Regular",
+  R: "Duty",
   O: "OT",
   C: "Cash",
 });

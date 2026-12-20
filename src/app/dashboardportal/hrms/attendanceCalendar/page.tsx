@@ -58,7 +58,6 @@ export default function AttendanceCalendarPage() {
   const [fromDate, setFromDate] = useState<string>(() => lastDaysRange(7).from);
   const [toDate, setToDate] = useState<string>(() => lastDaysRange(7).to);
   const [ebNo, setEbNo] = useState<string>("");
-  const [attendanceType, setAttendanceType] = useState<string>("");
   const [statusId, setStatusId] = useState<string>("");
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
@@ -84,7 +83,6 @@ export default function AttendanceCalendarPage() {
         from_date: usableDate(fromDate),
         to_date: usableDate(toDate),
         eb_no: ebNo || undefined,
-        attendance_type: attendanceType || undefined,
         status_id: statusId || undefined,
       });
       if (error || !data) {
@@ -115,7 +113,6 @@ export default function AttendanceCalendarPage() {
     fromDate,
     toDate,
     ebNo,
-    attendanceType,
     statusId,
   ]);
 
@@ -133,8 +130,14 @@ export default function AttendanceCalendarPage() {
         flex: 0.8,
         renderCell: (params) => formatDDMMYYYY(params.value),
       },
-      { field: "attendance_mark", headerName: "Mark", flex: 0.5 },
       { field: "spell", headerName: "Spell", flex: 0.7 },
+      {
+        field: "attendance_type",
+        headerName: "Attendance Type",
+        flex: 0.8,
+        valueFormatter: (value) =>
+          ATTENDANCE_TYPE_OPTIONS.find((t) => t.value === value)?.label ?? (value as string) ?? "",
+      },
       { field: "worked_department", headerName: "Department", flex: 1 },
       { field: "worked_designation", headerName: "Designation", flex: 1 },
       {
@@ -265,21 +268,6 @@ export default function AttendanceCalendarPage() {
               onChange={(e) => setEbNo(e.target.value)}
               sx={{ minWidth: 140 }}
             />
-            <TextField
-              select
-              size="small"
-              label="Type"
-              value={attendanceType}
-              onChange={(e) => setAttendanceType(e.target.value)}
-              sx={{ minWidth: 130 }}
-            >
-              <MenuItem value="">All</MenuItem>
-              {ATTENDANCE_TYPE_OPTIONS.map((t) => (
-                <MenuItem key={t.value} value={t.value}>
-                  {t.label}
-                </MenuItem>
-              ))}
-            </TextField>
             <TextField
               select
               size="small"

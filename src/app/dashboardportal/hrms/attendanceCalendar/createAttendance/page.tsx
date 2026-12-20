@@ -255,7 +255,7 @@ function CreateAttendanceContent() {
     }
     if (leavePaidOnly && parsed.data.attendance_type === "R") {
       showSnack(
-        "Employee is on paid leave — only Cash or Over Time is allowed, not Regular",
+        "Employee is on paid leave — only Cash or Over Time is allowed, not Duty",
         "error",
       );
       return;
@@ -381,7 +381,7 @@ function CreateAttendanceContent() {
       showSnack(
         leaveBlocked
           ? "Employee is on leave on this date"
-          : "Employee is on paid leave — only Cash or Over Time is allowed, not Regular",
+          : "Employee is on paid leave — only Cash or Over Time is allowed, not Duty",
         "error",
       );
       return;
@@ -469,7 +469,7 @@ function CreateAttendanceContent() {
       ) : leavePaidOnly ? (
         <Alert severity="warning">
           Employee is on paid leave on this date — only Cash or Over Time
-          attendance is allowed, not Regular.
+          attendance is allowed, not Duty.
         </Alert>
       ) : null}
 

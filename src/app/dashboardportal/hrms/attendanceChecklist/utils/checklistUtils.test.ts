@@ -81,7 +81,7 @@ describe("buildAttendanceRegisterQuery", () => {
 
 describe("attTypeLabel", () => {
   it("maps known codes", () => {
-    expect(ATT_TYPE_LABELS.R).toBe("Regular");
+    expect(ATT_TYPE_LABELS.R).toBe("Duty");
     expect(attTypeLabel("O")).toBe("OT");
     expect(attTypeLabel("C")).toBe("Cash");
   });
@@ -118,7 +118,7 @@ describe("mapReportRows", () => {
       wtime: "08:01:23",
       workHrs: 8,
       gatePassHrs: 1.5,
-      attType: "Regular",
+      attType: "Duty",
       deptCode: "05",
       deptName: "Spinning",
       occuCode: "0501",
@@ -155,7 +155,7 @@ describe("mapReportRows", () => {
     ]);
     expect(row.spell).toBe("");
     expect(row.ename).toBe("");
-    expect(row.attType).toBe("Regular"); // blank code treated as R
+    expect(row.attType).toBe("Duty"); // blank code treated as R
     expect(row.wtime).toBe("");
     expect(row.workHrs).toBe(0);
     expect(row.machineCodes).toBe("");

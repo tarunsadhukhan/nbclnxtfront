@@ -46,7 +46,7 @@ export const ATTENDANCE_SOURCE_OPTIONS: Array<{ value: string; label: string }> 
 ];
 
 export const ATTENDANCE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "R", label: "Regular" },
+  { value: "R", label: "Duty" },
   { value: "O", label: "Over Time" },
   { value: "C", label: "Cash" },
 ];

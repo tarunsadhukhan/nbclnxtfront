@@ -197,7 +197,8 @@ export default function ClassicTopBar() {
                 // group rows (no path) are headings for the indented items below them
                 if (!menu.menu_path) return;
                 setOpenMenu(null);
-                router.push(`/dashboardportal/${menu.menu_path}`);
+                // every menu / sub-menu opens in a new browser tab (user, 2026-12-20)
+                window.open(`/dashboardportal/${menu.menu_path}`, "_blank", "noopener");
               }}
             >
               {menu.menu_name}
