@@ -54,6 +54,36 @@ function MenuGlyph({ name, color }: { name: string; color: string }) {
   );
 }
 
+/** Window name that marks the tab showing a menu, so a second click finds it. */
+const tabNameFor = (menuPath: string) => `portal:${normalisePortalPath(menuPath)}`;
+
+/**
+ * Open a menu in its own browser tab, unless a tab for it is already open, in
+ * which case that tab is brought forward as it stands (no reload, so unsaved
+ * entries survive).
+ *
+ * `window.open("", name)` returns the existing tab with that name without
+ * navigating it, or a fresh about:blank tab when there is none. Tabs are opened
+ * without `noopener` on purpose: they must stay in one browsing-context group,
+ * or they can't find each other by name.
+ */
+function openMenuTab(menuPath: string) {
+  const url = `/dashboardportal/${menuPath.replace(/^\/+/, "")}`;
+  const name = tabNameFor(menuPath);
+  if (window.name === name) return; // this tab already shows the menu
+  const win = window.open("", name);
+  if (!win) {
+    window.open(url, "_blank"); // fallback if the named open was refused
+    return;
+  }
+  let fresh = true;
+  try {
+    fresh = win.location.href === "about:blank";
+  } catch { /* not readable: treat as fresh */ }
+  if (fresh) win.location.href = url;
+  win.focus();
+}
+
 interface TreeNodeProps {
   menu: MenuItem;
   depth: number;
@@ -134,8 +164,9 @@ function TreeNode({ menu, depth, childrenOf, expanded, onToggle, activePath, sho
           type="button"
           onClick={() =>
             menu.menu_path
-              ? // every menu / sub-menu opens in a new browser tab (user, 2026-12-20)
-                window.open(`/dashboardportal/${menu.menu_path}`, "_blank", "noopener")
+              ? // every menu / sub-menu opens in its own browser tab, or
+                // brings that tab forward if it is already open (user, 2026-12-20)
+                openMenuTab(menu.menu_path)
               : kids.length > 0 && onToggle(menu.menu_id)
           }
           sx={{
@@ -282,6 +313,17 @@ export default function ClassicSidebar() {
   );
 
   const activePath = useMemo(() => normalisePortalPath(pathname), [pathname]);
+
+  // Name this tab after the menu it shows, so clicking that menu anywhere in
+  // the portal returns here instead of opening a duplicate tab. Pages reached
+  // inside a tab (create/edit screens) keep the name of the menu they came from.
+  useEffect(() => {
+    if ((availableMenus ?? []).some(
+      (m) => Boolean(m.menu_path) && normalisePortalPath(m.menu_path) === activePath,
+    )) {
+      window.name = tabNameFor(activePath);
+    }
+  }, [activePath, availableMenus]);
 
   // On navigation, collapse everything except the branch holding the current page.
   useEffect(() => {
