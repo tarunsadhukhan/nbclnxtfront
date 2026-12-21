@@ -51,6 +51,8 @@ export interface NbjclReportResult {
   columns: NbjclReportColumn[];
   data: NbjclReportRow[];
   download?: NbjclReportDownload | null;
+  /** Figures the report used for its typed inputs (saved ones when the boxes were left empty). */
+  inputs?: Record<string, number | null> | null;
 }
 
 /** A display row: detail, group header, "Total" or "Grand Total" — already in print order. */
@@ -68,24 +70,45 @@ export async function fetchAttendanceRegisterSetup(
   return result.data.data;
 }
 
-/** Rows and columns of one Attendance Register report. */
+/** Rows and columns of one Attendance Register report (and its download / typed figures, if it has them). */
 export async function fetchAttendanceRegisterReport(p: {
   report: string;
   branchId: number;
   dateFrom: string;
   dateTo: string;
   extra: string;
-}): Promise<{ columns: NbjclReportColumn[]; data: NbjclReportRow[] }> {
+  inputs?: Record<string, string>;
+}): Promise<NbjclReportResult> {
   const qs = new URLSearchParams({ branch_id: String(p.branchId), date_to: p.dateTo });
   if (p.dateFrom) qs.set("date_from", p.dateFrom);
   if (p.extra) qs.set("extra", p.extra);
+  for (const [k, v] of Object.entries(p.inputs ?? {})) if (v.trim()) qs.set(k, v.trim());
   const url = `${apiRoutesPortalMasters.NBJCL_ATTENDANCE_REGISTER}/${encodeURIComponent(p.report)}?${qs.toString()}`;
-  const result = await fetchWithCookie<{ columns: NbjclReportColumn[]; data: NbjclReportRow[] }>(url);
+  const result = await fetchWithCookie<NbjclReportResult>(url);
   if (result.error || !result.data) {
     throw new Error(result.error ?? "Failed to load the report");
   }
   return result.data;
 }
+
+/** Saved figures of an Attendance Register report's typed inputs for one date ({} when none are saved). */
+export async function fetchAttendanceRegisterInputs(
+  report: string,
+  branchId: number,
+  dateTo: string,
+): Promise<Record<string, number | null>> {
+  const qs = new URLSearchParams({ branch_id: String(branchId), date_to: dateTo });
+  const url = `${apiRoutesPortalMasters.NBJCL_ATTENDANCE_REGISTER}/${encodeURIComponent(report)}/inputs?${qs.toString()}`;
+  const result = await fetchWithCookie<{ data: Record<string, number | null> }>(url);
+  if (result.error || !result.data) {
+    throw new Error(result.error ?? "Failed to load the saved figures");
+  }
+  return result.data.data;
+}
+
+/** Save an Attendance Register report's typed figures for a date; returns them as saved. */
+export const saveAttendanceRegisterInputs = (report: string, branchId: number, dateTo: string, inputs: Record<string, string>) =>
+  saveReportInputs(`${apiRoutesPortalMasters.NBJCL_ATTENDANCE_REGISTER}/${encodeURIComponent(report)}/inputs`, branchId, dateTo, inputs);
 
 /**
  * Every other NBJCL report group (wages, salary, loans, outsider, PF, ...), keyed "<group>/<report>" = the
@@ -102,6 +125,19 @@ export const fetchWinsomeReportsSetup = (branchId: number) => fetchReportsSetup(
 /** Rows, columns and optional download of one Winsome report ("<group>/<report>"). */
 export const fetchWinsomeReport = (p: ReportParams) => fetchReport(apiRoutesPortalMasters.WINSOME_REPORTS, p);
 
+/** Save a Winsome report's typed figures for a date; returns them as saved. */
+export const saveWinsomeReportInputs = (report: string, branchId: number, dateTo: string, inputs: Record<string, string>) =>
+  saveReportInputs(
+    `${apiRoutesPortalMasters.WINSOME_REPORTS}/${report.split("/").map(encodeURIComponent).join("/")}/inputs`,
+    branchId,
+    dateTo,
+    inputs,
+  );
+
+/** Saved figures of a Winsome report's typed inputs for one date ({} when none are saved). */
+export const fetchWinsomeReportInputs = (report: string, branchId: number, dateTo: string) =>
+  fetchReportInputs(apiRoutesPortalMasters.WINSOME_REPORTS, report, branchId, dateTo);
+
 type ReportParams = {
   report: string;
   branchId: number;
@@ -116,6 +152,38 @@ async function fetchReportsSetup(base: string, branchId: number): Promise<Record
   const result = await fetchWithCookie<{ data: Record<string, NbjclReportMeta> }>(`${base}/setup?branch_id=${branchId}`);
   if (result.error || !result.data) {
     throw new Error(result.error ?? "Failed to load the report list");
+  }
+  return result.data.data;
+}
+
+async function saveReportInputs(
+  url: string,
+  branchId: number,
+  dateTo: string,
+  inputs: Record<string, string>,
+): Promise<{ data: Record<string, number | null>; message: string }> {
+  const result = await fetchWithCookie<{ data: Record<string, number | null>; message: string }>(url, "POST", {
+    branch_id: branchId,
+    date_to: dateTo,
+    inputs,
+  });
+  if (result.error || !result.data) {
+    throw new Error(result.error ?? "Failed to save the figures");
+  }
+  return result.data;
+}
+
+async function fetchReportInputs(
+  base: string,
+  report: string,
+  branchId: number,
+  dateTo: string,
+): Promise<Record<string, number | null>> {
+  const qs = new URLSearchParams({ branch_id: String(branchId), date_to: dateTo });
+  const path = report.split("/").map(encodeURIComponent).join("/");
+  const result = await fetchWithCookie<{ data: Record<string, number | null> }>(`${base}/${path}/inputs?${qs.toString()}`);
+  if (result.error || !result.data) {
+    throw new Error(result.error ?? "Failed to load the saved figures");
   }
   return result.data.data;
 }

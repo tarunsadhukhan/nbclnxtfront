@@ -69,6 +69,10 @@ interface ReportPanelProps<TRow extends GridValidRowModel> {
   columnGroups?: ReportColumnGroup[];
   /** Print options of the Excel export (e.g. rows stretched to fill the page). */
   excelOptions?: ReportSheetOptions;
+  /** Called with the branch and the (To) date whenever either changes, before Submit. */
+  onDateChange?: (branchId: number | null, dateTo: string) => void;
+  /** Each change of this number runs the report again with the current filters, as Submit does. */
+  runSignal?: number;
 }
 
 /**
@@ -98,6 +102,8 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
   onRowDoubleClick,
   scroll,
   onExportPdf,
+  onDateChange,
+  runSignal,
   columnGroups,
   excelOptions,
 }: ReportPanelProps<TRow>) {
@@ -114,6 +120,10 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
   const [dateFrom, setDateFrom] = useState<string>(initialDateFrom);
   const [dateTo, setDateTo] = useState<string>(initialDateTo);
   const [extraValue, setExtraValue] = useState<string>(initialExtra);
+
+  useEffect(() => {
+    onDateChange?.(branchId, dateTo);
+  }, [branchId, dateTo, onDateChange]);
 
   const pathname = usePathname();
   const { selectedCompany } = useSidebarContext();
@@ -144,6 +154,14 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
       void runFetch();
     }
   }, [branchId, runFetch]);
+
+  // Run again when the parent asks (e.g. after its "Save figures"); the first value is not a request.
+  const lastSignal = useRef(runSignal);
+  useEffect(() => {
+    if (runSignal === lastSignal.current) return;
+    lastSignal.current = runSignal;
+    void runFetch();
+  }, [runSignal, runFetch]);
 
   const branch = branches.find((b) => b.branch_id === branchId) ?? null;
 

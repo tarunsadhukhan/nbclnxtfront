@@ -1,6 +1,6 @@
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Box, Button, CircularProgress, TextField } from "@mui/material";
+import { Alert, Box, Button, CircularProgress, TextField, Typography } from "@mui/material";
 import { GridColDef } from "@mui/x-data-grid";
 import ReportPanel, { type ReportFilters } from "@/components/reports/ReportPanel";
 import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
@@ -54,6 +54,10 @@ const toGridColumns = (cols: NbjclReportColumn[]): GridColDef<NbjclReportRow>[] 
     return c.align ? { ...col, align: c.align, headerAlign: c.align } : col;
   });
 
+/** Saved / used figures -> the text of the input boxes (empty for none). */
+const toInputText = (v: Record<string, number | null>): Record<string, string> =>
+  Object.fromEntries(Object.entries(v).map(([k, n]) => [k, n == null ? "" : String(n)]));
+
 /** Adjacent columns sharing a `group` -> one merged heading above them. */
 const toColumnGroups = (cols: NbjclReportColumn[]): ReportColumnGroup[] => {
   const groups: ReportColumnGroup[] = [];
@@ -82,6 +86,15 @@ interface NbjclReportViewProps {
   hubTitle?: string;
   /** Report key -> legacy pay slip layout: "Export to PDF" draws the slips instead of the grid. */
   slipLayouts?: Record<string, PayslipLayout | "staff">;
+  /** Saved figures of a report's typed inputs for a date, to fill the boxes when the date changes. */
+  loadInputs?: (report: string, branchId: number, dateTo: string) => Promise<Record<string, number | null>>;
+  /** Saves the typed figures of a date (the "Save figures" button). */
+  saveInputs?: (
+    report: string,
+    branchId: number,
+    dateTo: string,
+    inputs: Record<string, string>,
+  ) => Promise<{ data: Record<string, number | null>; message: string }>;
 }
 
 /**
@@ -95,6 +108,8 @@ export default function NbjclReportView({
   loadReport,
   hubTitle = "NBJCL Reports",
   slipLayouts,
+  loadInputs,
+  saveInputs,
 }: NbjclReportViewProps) {
   const { branches, initialBranchId } = useReportBranches();
   const { selectedCompany } = useSidebarContext();
@@ -113,6 +128,12 @@ export default function NbjclReportView({
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const inputsRef = useRef(inputs);
   inputsRef.current = inputs;
+  // Branch and date the boxes belong to (the panel's current filters) and the last save's outcome.
+  const [inputsFor, setInputsFor] = useState<{ branchId: number; dateTo: string } | null>(null);
+  const [saveState, setSaveState] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Bumped after a save, so the panel runs the report with the saved figures (as Submit would).
+  const [runSignal, setRunSignal] = useState(0);
 
   useEffect(() => {
     if (initialBranchId == null) return;
@@ -136,11 +157,41 @@ export default function NbjclReportView({
       setColumnGroups(toColumnGroups(res.columns));
       setRowCount(res.data.length);
       setDownload(res.download ?? null);
+      if (res.inputs) setInputs(toInputText(res.inputs));
       setLoaded({ f, rows: res.data });
       return res.data;
     },
     [reportKey, loadReport],
   );
+
+  // The boxes show the figures saved for the chosen date (blank when none are saved).
+  const hasInputs = Boolean(setup?.[reportKey]?.inputs?.length);
+  const onDateChange = useCallback(
+    (branchId: number | null, dateTo: string) => {
+      if (!hasInputs || !loadInputs || branchId == null || !dateTo) return;
+      setInputsFor({ branchId, dateTo });
+      setSaveState(null);
+      loadInputs(reportKey, branchId, dateTo)
+        .then((saved) => setInputs(toInputText(saved)))
+        .catch(() => setInputs({}));
+    },
+    [hasInputs, loadInputs, reportKey],
+  );
+
+  const saveFigures = async () => {
+    if (!saveInputs || !inputsFor) return;
+    setSaving(true);
+    try {
+      const res = await saveInputs(reportKey, inputsFor.branchId, inputsFor.dateTo, inputs);
+      setInputs(toInputText(res.data));
+      setSaveState({ ok: true, text: res.message });
+      setRunSignal((n) => n + 1);
+    } catch (e: unknown) {
+      setSaveState({ ok: false, text: e instanceof Error ? e.message : "Failed to save the figures" });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const saveDownload = () => {
     if (!download) return;
@@ -208,7 +259,13 @@ export default function NbjclReportView({
   return (
     <>
       {meta.inputs && meta.inputs.length > 0 && (
-        <Box sx={{ px: 3, pt: 2, display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+        <Typography variant="subtitle2" sx={{ px: 3, pt: 2 }}>
+          Figures for {inputsFor ? inputsFor.dateTo.split("-").reverse().join("/") : "the selected date"} (Save
+          figures keeps them for later downloads and runs the report; Submit does the same)
+        </Typography>
+      )}
+      {meta.inputs && meta.inputs.length > 0 && (
+        <Box sx={{ px: 3, pt: 1.5, display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center" }}>
           {meta.inputs.map((i) => (
             <TextField
               key={i.name}
@@ -220,6 +277,16 @@ export default function NbjclReportView({
               sx={{ width: 190 }}
             />
           ))}
+          {saveInputs && (
+            <Button variant="contained" onClick={saveFigures} disabled={saving || !inputsFor}>
+              {saving ? "Saving..." : "Save figures"}
+            </Button>
+          )}
+          {saveState && (
+            <Alert severity={saveState.ok ? "success" : "error"} sx={{ py: 0 }}>
+              {saveState.text}
+            </Alert>
+          )}
         </Box>
       )}
       {download && (
@@ -245,6 +312,8 @@ export default function NbjclReportView({
         onExportPdf={slipLayout ? exportSlipsPdf : undefined}
         columnGroups={columnGroups}
         excelOptions={meta.fill_page ? { fillPage: true } : undefined}
+        onDateChange={meta.inputs?.length ? onDateChange : undefined}
+        runSignal={runSignal}
       />
     </>
   );

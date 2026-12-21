@@ -4,7 +4,12 @@ import { useParams } from "next/navigation";
 import { Box, CircularProgress } from "@mui/material";
 import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
 import NbjclReportView from "../../nbjclreports/_components/NbjclReportView";
-import { fetchWinsomeReport, fetchWinsomeReportsSetup } from "@/utils/nbjclReportService";
+import {
+  fetchWinsomeReport,
+  fetchWinsomeReportInputs,
+  fetchWinsomeReportsSetup,
+  saveWinsomeReportInputs,
+} from "@/utils/nbjclReportService";
 
 /**
  * Winsome Reports (ports of the legacy Winsome Smart-Eye reports): /hrms/winsomereports/<group>/<report>
@@ -27,6 +32,8 @@ function Content() {
       loadReport={fetchWinsomeReport}
       hubTitle="Winsome Reports"
       slipLayouts={SLIP_LAYOUTS}
+      loadInputs={fetchWinsomeReportInputs}
+      saveInputs={saveWinsomeReportInputs}
     />
   );
 }

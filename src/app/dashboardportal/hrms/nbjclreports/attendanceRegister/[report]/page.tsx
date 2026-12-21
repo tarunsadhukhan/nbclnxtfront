@@ -3,7 +3,12 @@ import React, { Suspense } from "react";
 import { useParams } from "next/navigation";
 import { Box, CircularProgress } from "@mui/material";
 import NbjclReportView from "../../_components/NbjclReportView";
-import { fetchAttendanceRegisterReport, fetchAttendanceRegisterSetup } from "@/utils/nbjclReportService";
+import {
+  fetchAttendanceRegisterInputs,
+  fetchAttendanceRegisterReport,
+  fetchAttendanceRegisterSetup,
+  saveAttendanceRegisterInputs,
+} from "@/utils/nbjclReportService";
 
 /**
  * NBJCL Reports > Attendance Register — one page for all 16 reports of the group. The route's
@@ -11,7 +16,15 @@ import { fetchAttendanceRegisterReport, fetchAttendanceRegisterSetup } from "@/u
  */
 function Content() {
   const { report } = useParams<{ report: string }>();
-  return <NbjclReportView reportKey={report} loadSetup={fetchAttendanceRegisterSetup} loadReport={fetchAttendanceRegisterReport} />;
+  return (
+    <NbjclReportView
+      reportKey={report}
+      loadSetup={fetchAttendanceRegisterSetup}
+      loadReport={fetchAttendanceRegisterReport}
+      loadInputs={fetchAttendanceRegisterInputs}
+      saveInputs={saveAttendanceRegisterInputs}
+    />
+  );
 }
 
 export default function NbjclAttendanceRegisterReportPage() {
