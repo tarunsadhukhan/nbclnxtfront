@@ -1052,6 +1052,10 @@ const apiRoutesPortalMasters = {
     WINSOME_STAFF_RATE: `${API_URL}/winsomeStaff/rate`,
     WINSOME_STAFF_ATTN: `${API_URL}/winsomeStaff/attn`,
     NBJCL_MASTER_DATA: `${API_URL}/nbjclMasterData`,
+    // HRMS > Daily Hands Entry: hands typed for the staff rows of Daily Shift Wise Hands (GET / POST /entry)
+    NBJCL_HANDS_ENTRY: `${API_URL}/nbjclHandsEntry/entry`,
+    // HRMS Reports > Query Manager - <category> (legacy Smart-Eye QueryManager saved queries, run-only)
+    NBJCL_QUERY_MANAGER: `${API_URL}/nbjclQueryManager`,
 
     // Winsome PROVIDENT FUND menu — PF Settlement, its Payment (legacy FrmPFSettlement_WIL, _Payment) and PF Data
     // Posting (FrmPFTranInsert_WIL); the pages append setup / employees / list / doc / calc / save / pay
