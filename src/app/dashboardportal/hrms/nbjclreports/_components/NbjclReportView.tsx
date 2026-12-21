@@ -1,6 +1,6 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Box, Button, CircularProgress } from "@mui/material";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Box, Button, CircularProgress, TextField } from "@mui/material";
 import { GridColDef } from "@mui/x-data-grid";
 import ReportPanel, { type ReportFilters } from "@/components/reports/ReportPanel";
 import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
@@ -70,7 +70,14 @@ interface NbjclReportViewProps {
   /** Report key the setup is keyed by (attendance: "<report>", other groups: "<group>/<report>"). */
   reportKey: string;
   loadSetup: (branchId: number) => Promise<Record<string, NbjclReportMeta>>;
-  loadReport: (p: { report: string; branchId: number; dateFrom: string; dateTo: string; extra: string }) => Promise<NbjclReportResult>;
+  loadReport: (p: {
+    report: string;
+    branchId: number;
+    dateFrom: string;
+    dateTo: string;
+    extra: string;
+    inputs?: Record<string, string>;
+  }) => Promise<NbjclReportResult>;
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
   /** Report key -> legacy pay slip layout: "Export to PDF" draws the slips instead of the grid. */
@@ -101,6 +108,11 @@ export default function NbjclReportView({
   const [download, setDownload] = useState<NbjclReportDownload | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // Numbers typed on the page for reports that declare `inputs` (sent on Submit; a ref so that typing
+  // does not change the fetcher).
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const inputsRef = useRef(inputs);
+  inputsRef.current = inputs;
 
   useEffect(() => {
     if (initialBranchId == null) return;
@@ -112,7 +124,14 @@ export default function NbjclReportView({
   const fetcher = useCallback(
     async (f: ReportFilters) => {
       setDownload(null);
-      const res = await loadReport({ report: reportKey, branchId: f.branchId, dateFrom: f.dateFrom, dateTo: f.dateTo, extra: f.extra });
+      const res = await loadReport({
+        report: reportKey,
+        branchId: f.branchId,
+        dateFrom: f.dateFrom,
+        dateTo: f.dateTo,
+        extra: f.extra,
+        inputs: inputsRef.current,
+      });
       setColumns(toGridColumns(res.columns));
       setColumnGroups(toColumnGroups(res.columns));
       setRowCount(res.data.length);
@@ -125,7 +144,12 @@ export default function NbjclReportView({
 
   const saveDownload = () => {
     if (!download) return;
-    const url = URL.createObjectURL(new Blob([download.text], { type: "text/plain" }));
+    const blob = download.base64
+      ? new Blob([Uint8Array.from(atob(download.base64), (c) => c.charCodeAt(0))], {
+          type: download.mime ?? "application/octet-stream",
+        })
+      : new Blob([download.text ?? ""], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = download.filename;
@@ -183,6 +207,21 @@ export default function NbjclReportView({
   const period = defaultPeriod(meta.span);
   return (
     <>
+      {meta.inputs && meta.inputs.length > 0 && (
+        <Box sx={{ px: 3, pt: 2, display: "flex", flexWrap: "wrap", gap: 1.5 }}>
+          {meta.inputs.map((i) => (
+            <TextField
+              key={i.name}
+              label={i.label}
+              size="small"
+              type="number"
+              value={inputs[i.name] ?? ""}
+              onChange={(e) => setInputs((v) => ({ ...v, [i.name]: e.target.value }))}
+              sx={{ width: 190 }}
+            />
+          ))}
+        </Box>
+      )}
       {download && (
         <Box sx={{ px: 3, pt: 2 }}>
           <Button variant="outlined" onClick={saveDownload}>Download {download.filename}</Button>

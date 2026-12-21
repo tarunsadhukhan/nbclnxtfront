@@ -18,6 +18,8 @@ export interface NbjclReportMeta {
   extra: { label: string; options: { value: string; label: string }[] } | null;
   /** One-page report: the Excel export stretches its rows to fill the A4 landscape page. */
   fill_page?: boolean;
+  /** Numbers typed on the page (e.g. production figures), sent as query parameters of these names. */
+  inputs?: { name: string; label: string }[] | null;
 }
 
 /** Column of a report, sent with the rows because the date columns depend on the period. */
@@ -37,7 +39,11 @@ export interface NbjclReportColumn {
 /** A file a report offers beside its grid (e.g. pay slips for pre-printed stationery). */
 export interface NbjclReportDownload {
   filename: string;
-  text: string;
+  /** Text file (pay slips) ... */
+  text?: string;
+  /** ... or a binary file (an .xlsx workbook), base64 encoded, with its MIME type. */
+  base64?: string;
+  mime?: string;
 }
 
 /** What a report endpoint returns. */
@@ -96,7 +102,15 @@ export const fetchWinsomeReportsSetup = (branchId: number) => fetchReportsSetup(
 /** Rows, columns and optional download of one Winsome report ("<group>/<report>"). */
 export const fetchWinsomeReport = (p: ReportParams) => fetchReport(apiRoutesPortalMasters.WINSOME_REPORTS, p);
 
-type ReportParams = { report: string; branchId: number; dateFrom: string; dateTo: string; extra: string };
+type ReportParams = {
+  report: string;
+  branchId: number;
+  dateFrom: string;
+  dateTo: string;
+  extra: string;
+  /** Values of the report's typed inputs, by name. */
+  inputs?: Record<string, string>;
+};
 
 async function fetchReportsSetup(base: string, branchId: number): Promise<Record<string, NbjclReportMeta>> {
   const result = await fetchWithCookie<{ data: Record<string, NbjclReportMeta> }>(`${base}/setup?branch_id=${branchId}`);
@@ -111,6 +125,7 @@ async function fetchReport(base: string, p: ReportParams): Promise<NbjclReportRe
   if (p.dateTo) qs.set("date_to", p.dateTo);
   if (p.dateFrom) qs.set("date_from", p.dateFrom);
   if (p.extra) qs.set("extra", p.extra);
+  for (const [k, v] of Object.entries(p.inputs ?? {})) if (v.trim()) qs.set(k, v.trim());
   const path = p.report.split("/").map(encodeURIComponent).join("/");
   const result = await fetchWithCookie<NbjclReportResult>(`${base}/${path}?${qs.toString()}`);
   if (result.error || !result.data) {
