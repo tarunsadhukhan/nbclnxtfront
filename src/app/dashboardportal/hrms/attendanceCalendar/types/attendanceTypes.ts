@@ -123,6 +123,9 @@ export interface SpellOption {
 export interface SubDepartmentOption {
   sub_dept_id: number;
   sub_dept_desc: string;
+  /** dept_mst.Worker_staff: 1 = workmen department, 2 = staff, null = not set. */
+  worker_staff?: number | null;
+  sub_dept_code?: string;
 }
 
 export interface DesignationOption {

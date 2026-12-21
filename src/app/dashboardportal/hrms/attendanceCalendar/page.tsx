@@ -26,6 +26,7 @@ import {
   type SpellOption,
   type SubDepartmentOption,
 } from "./types/attendanceTypes";
+import { subDeptName } from "./types/subDeptName";
 
 const formatDDMMYYYY = (value: unknown): string => {
   if (!value) return "";
@@ -90,9 +91,6 @@ type ListState = {
 let savedListState: ListState | null = null;
 const readListState = (): Partial<ListState> | null => savedListState;
 
-/** The setup endpoint labels a sub-department "SUB (DEPARTMENT)"; the list
- *  (and its filter) use the plain sub-department name. */
-const subDeptName = (label: string) => label.replace(/\s*\([^()]*\)\s*$/, "").trim();
 
 /** Unique, sorted names for a master-data dropdown. */
 const uniqueNames = (names: (string | null | undefined)[]) =>

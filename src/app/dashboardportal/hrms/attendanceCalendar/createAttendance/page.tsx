@@ -40,6 +40,7 @@ import {
   STATUS_COLOR,
   STATUS_LABELS,
 } from "../types/attendanceTypes";
+import { subDeptName } from "../types/subDeptName";
 
 const LIST_PATH = "/dashboardportal/hrms/attendanceCalendar";
 
@@ -218,13 +219,22 @@ function CreateAttendanceContent() {
       })),
     [spellOptions],
   );
+  // workmen departments only (dept_mst.Worker_staff 2 = staff), shown "NAME - CODE" in code order;
+  // the department already on the attendance stays listed so an older staff entry still shows it
   const deptOpts = useMemo<Opt[]>(
     () =>
-      subDeptOptions.map((d) => ({
-        value: String(d.sub_dept_id),
-        label: d.sub_dept_desc,
-      })),
-    [subDeptOptions],
+      subDeptOptions
+        .filter((d) => d.worker_staff !== 2 || d.sub_dept_id === values.worked_department_id)
+        .sort((a, b) =>
+          (a.sub_dept_code ?? "").localeCompare(b.sub_dept_code ?? "", undefined, { numeric: true }),
+        )
+        .map((d) => ({
+          value: String(d.sub_dept_id),
+          label: d.sub_dept_code
+            ? `${subDeptName(d.sub_dept_desc)} - ${d.sub_dept_code}`
+            : subDeptName(d.sub_dept_desc),
+        })),
+    [subDeptOptions, values.worked_department_id],
   );
   const desigOpts = useMemo<Opt[]>(
     () =>
