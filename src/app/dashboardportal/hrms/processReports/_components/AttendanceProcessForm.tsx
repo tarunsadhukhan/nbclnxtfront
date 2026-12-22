@@ -30,6 +30,8 @@ interface ShiftOption {
 
 interface ProcessResult {
   rows: number;
+  /** daily attendance rows updated by this run */
+  changed: number;
   shifts?: { wdate: string; wshift: string; rows: number }[];
 }
 
@@ -51,7 +53,9 @@ const bulkSchema = z
 
 /**
  * Winsome legacy "Attendance Process" (ProcessFrm -> Attn_Process) and "Attendance Process - BULK"
- * (FrmProcessBulk -> ATTEN_PROCESS_BULK): rebuilds ATTEN from the raw ATTENDANCE punches.
+ * (FrmProcessBulk -> ATTEN_PROCESS_BULK): applies the legacy DUTY -> OT and one-loom rules to the approved
+ * daily_attendance rows and notes each change in their remarks.
+ * NBJCL uses the same screens; the backend picks its own rules by branch (second shift DUTY -> VOUCHER).
  * Backend: pyhback src/hrms/winsomeAttendanceProcess.py.
  */
 export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormProps) {
@@ -98,8 +102,8 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
     if (err || !data) return setError(err || "Problem In Process");
     setResult(
       bulk
-        ? `${data.message} ${data.data.shifts?.length ?? 0} date/shift(s), ${data.data.rows} attendance rows.`
-        : `${data.message} ${data.data.rows} attendance rows for ${wdate} shift ${wshift}.`,
+        ? `${data.message} ${data.data.shifts?.length ?? 0} date/shift(s), ${data.data.rows} attendance rows checked, ${data.data.changed} updated.`
+        : `${data.message} ${data.data.rows} attendance rows checked for ${wdate} shift ${wshift}, ${data.data.changed} updated.`,
     );
   };
 
@@ -145,8 +149,8 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
         <DialogContent>
           <DialogContentText>
             {bulk
-              ? `Do you want to process attendance from ${fromDate} to ${toDate}? Processed attendance of these dates is rebuilt.`
-              : `Do you want to process ${wdate} shift ${wshift}?`}
+              ? `Do you want to process attendance from ${fromDate} to ${toDate}? Approved daily attendance is updated and each change is written in its remarks.`
+              : `Do you want to process ${wdate} shift ${wshift}? Approved daily attendance is updated and each change is written in its remarks.`}
           </DialogContentText>
         </DialogContent>
         <DialogActions>

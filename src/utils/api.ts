@@ -843,7 +843,7 @@ const apiRoutesPortalMasters = {
     WINSOME_WAGES_RUN: `${API_URL}/hrms/winsome_wages_run`,
     WINSOME_WAGES_RESULT: `${API_URL}/hrms/winsome_wages_result`,
     WINSOME_WAGES_EXPORT: `${API_URL}/hrms/winsome_wages_export`,
-    // Winsome HRMS > Process Reports: legacy Attn_Process / ATTEN_PROCESS_BULK on mirrored ATTENDANCE -> ATTEN
+    // Winsome HRMS > Process Reports: legacy Attn_Process / ATTEN_PROCESS_BULK rules on daily_attendance
     WINSOME_ATTEN_SHIFTS: `${API_URL}/hrms/winsome_atten_shifts`,
     WINSOME_ATTEN_PROCESS: `${API_URL}/hrms/winsome_atten_process`,
     WINSOME_ATTEN_PROCESS_BULK: `${API_URL}/hrms/winsome_atten_process_bulk`,

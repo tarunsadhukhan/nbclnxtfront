@@ -81,7 +81,7 @@ interface Props {
 
 /**
  * Create / edit / view one layoff entry (legacy FrmLayOff): date, shift, department and occupation on top; Fill
- * lists the workers of the processed attendance with the LOF Hr, which is then adjusted per worker.
+ * lists the workers of the approved daily attendance with the LOF Hr, which is then adjusted per worker.
  */
 export default function LayoffEntryDialog({ open, branchId, doc, onClose, onSaved }: Props) {
   const [setup, setSetup] = useState<LayoffSetup>(EMPTY_SETUP);
@@ -191,7 +191,7 @@ export default function LayoffEntryDialog({ open, branchId, doc, onClose, onSave
       const { data } = await call<{ data: Worker[] }>(apiRoutesPortalMasters.WINSOME_LAYOFF_FILL, head);
       if (data.length === 0) {
         throw new Error(
-          "No processed attendance for this date, shift, department and occupation. Run the Attendance Process first.",
+          "No approved daily attendance for this date, shift, department and occupation.",
         );
       }
       setRows(fillRows(data, hours));

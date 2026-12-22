@@ -29,7 +29,7 @@ export interface LayoffDocRow extends DocKey {
   [key: string]: unknown;
 }
 
-/** A worker of the processed attendance. */
+/** A worker of the approved daily attendance. */
 export interface Worker {
   entry_id: string;
   ecode: string;

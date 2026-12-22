@@ -102,7 +102,7 @@ describe("layoff entry", () => {
     await open();
     await pickKey();
     await fill("2");
-    expect(await screen.findByText(/No processed attendance/)).toBeTruthy();
+    expect(await screen.findByText(/No approved daily attendance/)).toBeTruthy();
   });
 
   it("opens an entry that already exists, with its key fixed", async () => {
