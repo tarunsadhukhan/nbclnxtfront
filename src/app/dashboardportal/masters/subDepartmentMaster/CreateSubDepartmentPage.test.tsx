@@ -54,3 +54,33 @@ describe("CreateSubDepartmentPage duplicate validation", () => {
     expect(await screen.findByText(/code already exists/i)).toBeInTheDocument();
   });
 });
+
+describe("CreateSubDepartmentPage active switch", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation((key: string) =>
+      key === "sidebar_selectedCompany" ? JSON.stringify({ co_id: "1" }) : null
+    );
+    mockFetchWithCookie.mockResolvedValue({ data: setup, error: null, status: 200 } as never);
+  });
+
+  it("sends active 0 when an active subdepartment is switched off", async () => {
+    render(<CreateSubDepartmentPage open onClose={vi.fn()} editRow={{ ...editRow, active: 1 }} existingRows={rows} />);
+
+    const toggle = await screen.findByLabelText("Active");
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: /Update/i }));
+
+    await waitFor(() =>
+      expect(mockFetchWithCookie).toHaveBeenCalledWith(
+        expect.anything(), "POST", expect.objectContaining({ subdept_master_id: 100, active: 0 })
+      )
+    );
+  });
+
+  it("opens an inactive subdepartment with the switch off", async () => {
+    render(<CreateSubDepartmentPage open onClose={vi.fn()} editRow={{ ...editRow, active: 0 }} existingRows={rows} />);
+    expect(await screen.findByLabelText("Active")).not.toBeChecked();
+  });
+});

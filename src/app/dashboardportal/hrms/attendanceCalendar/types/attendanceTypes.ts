@@ -126,6 +126,8 @@ export interface SubDepartmentOption {
   /** dept_mst.Worker_staff: 1 = workmen department, 2 = staff, null = not set. */
   worker_staff?: number | null;
   sub_dept_code?: string;
+  /** 0 = inactive: hidden in the entry form, still offered in filters. */
+  active?: number;
 }
 
 export interface DesignationOption {

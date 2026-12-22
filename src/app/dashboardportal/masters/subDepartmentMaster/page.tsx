@@ -10,7 +10,7 @@ import { apiRoutesPortalMasters } from "@/utils/api";
 import IndexWrapper from "@/components/ui/IndexWrapper";
 
 
-type SubDeptRow = { id?: string | number; subdept_code?: string; subdept_name?: string; dept_name?: string; dept_id?: number | string; branch_id?: number | string; branch_display?: string; order_by?: number | string };
+type SubDeptRow = { id?: string | number; subdept_code?: string; subdept_name?: string; dept_name?: string; dept_id?: number | string; branch_id?: number | string; branch_display?: string; order_by?: number | string; active?: number };
 
 export default function SubDepartmentMasterPage() {
   const [rows, setRows] = useState<SubDeptRow[]>([]);
@@ -99,6 +99,7 @@ export default function SubDepartmentMasterPage() {
     { field: "dept_name", headerName: "Department", flex: 1, minWidth: 180 },
     { field: "branch_display", headerName: "Branch", flex: 1, minWidth: 180 },
     { field: "order_by", headerName: "Order By", width: 120, type: "number" },
+    { field: "active", headerName: "Active", width: 100, valueFormatter: (value?: number) => (value === 0 ? "No" : "Yes") },
   ]), []);
 
   return (
@@ -139,6 +140,7 @@ export default function SubDepartmentMasterPage() {
               <div><b>Department:</b> {viewData.dept_name || "-"}</div>
               <div><b>Branch:</b> {viewData.branch_display || "-"}</div>
               <div><b>Order By:</b> {viewData.order_by ?? "-"}</div>
+              <div><b>Active:</b> {viewData.active === 0 ? "No" : "Yes"}</div>
             </Box>
           ) : <div>No details</div>}
         </DialogContent>

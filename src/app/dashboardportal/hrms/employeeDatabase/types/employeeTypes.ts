@@ -5,6 +5,7 @@
 // ─── Common ────────────────────────────────────────────────────────
 
 export type Option = { label: string; value: string };
+export type SubDeptOption = Option & { active?: number };
 
 export const EMPLOYEE_STATUS = {
   DRAFT: 21,
@@ -210,7 +211,8 @@ export interface EmployeeFullData {
 
 export interface EmployeeSetupData {
   blood_groups: Option[];
-  sub_departments: Option[];
+  /** active 0 = inactive: hidden in the employee form, still offered in filters. */
+  sub_departments: SubDeptOption[];
   branches: Option[];
   categories: Option[];
   grades: Option[];

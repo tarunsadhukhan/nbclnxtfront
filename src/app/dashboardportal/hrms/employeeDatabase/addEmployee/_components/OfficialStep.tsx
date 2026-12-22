@@ -68,6 +68,12 @@ export default function OfficialStep({ data, onChange, disabled, setup, sidebarB
 
   const selectedSubDeptId = data?.sub_dept_id != null ? String(data.sub_dept_id) : "";
 
+  // Hide inactive sub-departments, except the one already on this employee
+  const subDeptOptions = useMemo(
+    () => setup.subDeptOptions.filter((o) => o.active !== 0 || o.value === selectedSubDeptId),
+    [setup.subDeptOptions, selectedSubDeptId],
+  );
+
   useEffect(() => {
     if (!coId || !selectedSubDeptId) {
       setDesignationOptions(EMPTY_OPTIONS);
@@ -107,7 +113,7 @@ export default function OfficialStep({ data, onChange, disabled, setup, sidebarB
         ),
       },
       { name: "legacy_code", label: "Legacy Code", type: "text", grid: { xs: 12, sm: 4 } },
-      { name: "sub_dept_id", label: "Sub Department", type: "select", options: [...setup.subDeptOptions], grid: { xs: 12, sm: 4 } },
+      { name: "sub_dept_id", label: "Sub Department", type: "select", options: [...subDeptOptions], grid: { xs: 12, sm: 4 } },
       { name: "branch_id", label: "Branch", type: "select", options: [...filteredBranchOptions], grid: { xs: 12, sm: 4 } },
       { name: "designation_id", label: "Designation", type: "select", options: [...designationOptions], grid: { xs: 12, sm: 4 } },
       { name: "catagory_id", label: "Category", type: "select", options: [...setup.categoryOptions], grid: { xs: 12, sm: 4 } },
@@ -119,7 +125,7 @@ export default function OfficialStep({ data, onChange, disabled, setup, sidebarB
       { name: "office_mobile_no", label: "Office Mobile", type: "text", grid: { xs: 12, sm: 4 } },
       { name: "office_email_id", label: "Office Email", type: "text", grid: { xs: 12, sm: 4 } },
     ] satisfies Field[],
-  }), [setup.subDeptOptions, designationOptions, filteredBranchOptions, setup.reportingEmployeeOptions, setup.categoryOptions, setup.contractorOptions, empCodeError, handleEmpCodeBlur]);
+  }), [subDeptOptions, designationOptions, filteredBranchOptions, setup.reportingEmployeeOptions, setup.categoryOptions, setup.contractorOptions, empCodeError, handleEmpCodeBlur]);
 
   const values = useMemo(() => ({
     emp_code: data?.emp_code ?? "",

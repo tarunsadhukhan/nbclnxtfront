@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { fetchEmployeeCreateSetup } from "@/utils/hrmsService";
-import type { EmployeeSetupData, Option } from "../types/employeeTypes";
+import type { EmployeeSetupData, Option, SubDeptOption } from "../types/employeeTypes";
 
 const EMPTY_OPTIONS: readonly Option[] = Object.freeze([]);
 
@@ -14,7 +14,7 @@ interface UseEmployeeSetupReturn {
   loading: boolean;
   error: string | null;
   bloodGroupOptions: readonly Option[];
-  subDeptOptions: readonly Option[];
+  subDeptOptions: readonly SubDeptOption[];
   branchOptions: readonly Option[];
   categoryOptions: readonly Option[];
   gradeOptions: readonly Option[];

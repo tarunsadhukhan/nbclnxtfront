@@ -219,12 +219,12 @@ function CreateAttendanceContent() {
       })),
     [spellOptions],
   );
-  // workmen departments only (dept_mst.Worker_staff 2 = staff), shown "NAME - CODE" in code order;
-  // the department already on the attendance stays listed so an older staff entry still shows it
+  // active workmen departments only (dept_mst.Worker_staff 2 = staff), shown "NAME - CODE" in code order;
+  // the department already on the attendance stays listed so an older staff / inactive entry still shows it
   const deptOpts = useMemo<Opt[]>(
     () =>
       subDeptOptions
-        .filter((d) => d.worker_staff !== 2 || d.sub_dept_id === values.worked_department_id)
+        .filter((d) => (d.worker_staff !== 2 && d.active !== 0) || d.sub_dept_id === values.worked_department_id)
         .sort((a, b) =>
           (a.sub_dept_code ?? "").localeCompare(b.sub_dept_code ?? "", undefined, { numeric: true }),
         )

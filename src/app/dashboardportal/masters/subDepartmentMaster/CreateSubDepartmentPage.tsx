@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Box, Button, Dialog, DialogContent, DialogTitle, MenuItem, TextField, CircularProgress, FormHelperText } from "@mui/material";
+import { Box, Button, Dialog, DialogContent, DialogTitle, FormControlLabel, MenuItem, Switch, TextField, CircularProgress, FormHelperText } from "@mui/material";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
  
@@ -20,7 +20,7 @@ export default function CreateSubDepartmentPage({ open = true, onClose, existing
   const [branchOptions, setBranchOptions] = useState<any[]>([]);
   const [departmentOptions, setDepartmentOptions] = useState<any[]>([]);
   const [allDepartmentOptions, setAllDepartmentOptions] = useState<any[]>([]);
-  const [form, setForm] = useState({ subdept_name: "", subdept_code: "", branch_id: "", dept_id: "", order_by: "" });
+  const [form, setForm] = useState({ subdept_name: "", subdept_code: "", branch_id: "", dept_id: "", order_by: "", active: true });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -62,6 +62,7 @@ export default function CreateSubDepartmentPage({ open = true, onClose, existing
             branch_id: branchId,
             dept_id: String(editRow.dept_id ?? ""),
             order_by: editRow.order_by != null ? String(editRow.order_by) : "",
+            active: editRow.active !== 0,
           });
           setSetupData(candidate);
           return;
@@ -219,6 +220,7 @@ export default function CreateSubDepartmentPage({ open = true, onClose, existing
         branch_id: form.branch_id,
         dept_id: form.dept_id,
         order_by: form.order_by,
+        active: form.active ? 1 : 0,
       };
       if (isEdit) payload.subdept_master_id = editRow.id;
   const { data, error: apiError } = await fetchWithCookie(apiRoutesPortalMasters.SUBDEPT_MASTER_CREATE, "POST", payload) as any;
@@ -247,6 +249,10 @@ export default function CreateSubDepartmentPage({ open = true, onClose, existing
       <TextField name="subdept_name" label="Subdepartment" value={form.subdept_name} onChange={handleChange} onBlur={() => validateName(existingRows)} error={!!nameError} helperText={nameError ?? undefined} fullWidth margin="normal" required />
       <TextField name="subdept_code" label="Subdepartment Code" value={form.subdept_code} onChange={handleChange} onBlur={() => validateCode(existingRows)} error={!!codeError} helperText={codeError ?? undefined} fullWidth margin="normal" required />
       <TextField name="order_by" label="Order By" type="number" value={form.order_by} onChange={handleChange} onBlur={() => validateOrderBy()} error={!!orderByError} helperText={orderByError ?? undefined} fullWidth margin="normal" required />
+      <FormControlLabel
+        control={<Switch checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />}
+        label="Active"
+      />
       {error && <FormHelperText error>{error}</FormHelperText>}
       <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
         {typeof open === 'boolean' && <Button onClick={() => onClose && onClose()} color="secondary" sx={{ mr: 2 }} disabled={submitting}>Cancel</Button>}
