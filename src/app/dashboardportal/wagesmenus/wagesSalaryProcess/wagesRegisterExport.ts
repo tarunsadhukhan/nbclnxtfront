@@ -127,7 +127,26 @@ const LINES: Cell[][] = [
 /** Name / code cells are left aligned, figures right aligned. */
 const isLeft = (line: number, col: number) => (col === 0 && line !== 3) || (col === 1 && line === 0);
 
-export async function exportWagesPdf(rows: RegisterRow[], header: RegisterHeader): Promise<void> {
+/** Rates are not summed in the total block. */
+const RATE_LABELS: readonly string[] = Object.freeze(["Fx Rate", "DA Rate"]);
+
+/** One row holding the sum of every numeric column, printed through LINES like a worker. */
+const totalRow = (rows: RegisterRow[]): RegisterRow => {
+  const total: RegisterRow = { RecNo: "Total Amount" };
+  for (const r of rows) {
+    for (const [k, v] of Object.entries(r)) {
+      if (typeof v === "number") total[k] = num(total, k) + v;
+    }
+  }
+  return total;
+};
+
+/** `personsWorked`, when given, closes the register with "No of Persons Worked" and "Total Amount" in bold. */
+export async function exportWagesPdf(
+  rows: RegisterRow[],
+  header: RegisterHeader,
+  personsWorked?: number,
+): Promise<void> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -172,21 +191,35 @@ export async function exportWagesPdf(rows: RegisterRow[], header: RegisterHeader
 
   drawHeader();
   let y = top + 2;
-  for (const r of rows) {
-    if (y + blockH > pageH - 8) {
-      doc.addPage();
-      drawHeader();
-      y = top + 2;
-    }
+  const ensureSpace = (height: number) => {
+    if (y + height <= pageH - 8) return;
+    doc.addPage();
+    drawHeader();
+    y = top + 2;
+  };
+  const drawBlock = (r: RegisterRow, isTotal: boolean) => {
+    ensureSpace(blockH);
     LINES.forEach((line, li) => {
-      line.forEach(([, value], c) => {
+      line.forEach(([label, value], c) => {
+        if (isTotal && RATE_LABELS.includes(label)) return;
         const big = li === 3 && c === 12;
-        put(value(r), c, y + li * lineH, isLeft(li, c), big ? 8.5 : 6.5, big);
+        put(value(r), c, y + li * lineH, isLeft(li, c), big ? 8.5 : 6.5, big || isTotal);
       });
     });
-    doc.setLineWidth(0.1);
+    doc.setLineWidth(isTotal ? 0.3 : 0.1);
     doc.line(margin, y + lineH * 3 + 1.9, pageW - margin, y + lineH * 3 + 1.9);
     y += blockH;
+  };
+  rows.forEach((r) => drawBlock(r, false));
+  if (personsWorked != null) {
+    const personsH = lineH + 2;
+    ensureSpace(personsH + blockH); // keep both closing rows on one page
+    put("No of Persons Worked", 0, y, true, 6.5, true);
+    put(String(personsWorked), 2, y, false, 6.5, true);
+    doc.setLineWidth(0.3);
+    doc.line(margin, y + 1.9, pageW - margin, y + 1.9);
+    y += personsH;
+    drawBlock(totalRow(rows), true);
   }
   doc.save(`wages-register-${header.fneDate}.pdf`);
 }

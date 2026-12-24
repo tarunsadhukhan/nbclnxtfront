@@ -23,6 +23,7 @@ import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import type { RegisterRow } from "../wagesSalaryProcess/wagesRegisterExport";
+import type { PayWagesExport } from "./winsomePayWagesExcel";
 
 interface WinsomePeriod {
   code: string;
@@ -68,6 +69,8 @@ interface RunSummary {
 }
 
 const EMPTY_PERIODS: WinsomePeriod[] = Object.freeze([]) as unknown as WinsomePeriod[];
+
+const NOTHING_TO_EXPORT = "Nothing to export - process the period first";
 
 const runSchema = z.object({
   pcode: z.string().min(1, "Select a period"),
@@ -197,30 +200,44 @@ export default function WinsomeWagesPage() {
     void loadRows();
   };
 
-  /** Fetch the whole period (not just the grid page) and download it as Excel or the PDF register. */
-  const handleExport = async (kind: "excel" | "pdf") => {
-    if (branchId == null || !pcode) return;
-    setExporting(kind);
+  /** Whole period (not just the grid page) as Excel: every PayWages column. */
+  const downloadExcel = async (query: string): Promise<string | null> => {
+    const { data, error: err } = await fetchWithCookie<PayWagesExport>(
+      `${apiRoutesPortalMasters.WINSOME_WAGES_EXPORT_FULL}?${query}`,
+      "GET",
+    );
+    if (err || !data) return err || "Export failed";
+    if (data.data.length === 0) return NOTHING_TO_EXPORT;
+    const { exportWinsomePayWagesExcel } = await import("./winsomePayWagesExcel");
+    await exportWinsomePayWagesExcel(data);
+    return null;
+  };
+
+  /** Whole period as the printed PDF wages register, closing with persons worked and total amount. */
+  const downloadPdf = async (query: string): Promise<string | null> => {
     const { data, error: err } = await fetchWithCookie<{
       data: RegisterRow[];
+      persons_worked: number;
       period: { name: string; to_date: string };
-    }>(`${apiRoutesPortalMasters.WINSOME_WAGES_EXPORT}?branch_id=${branchId}&pcode=${pcode}`, "GET");
-    if (err || !data) {
-      setExporting(null);
-      return setError(err || "Export failed");
-    }
-    if (data.data.length === 0) {
-      setExporting(null);
-      return setError("Nothing to export - process the period first");
-    }
-    const { exportWagesExcel, exportWagesPdf } = await import("../wagesSalaryProcess/wagesRegisterExport");
-    const header = {
+    }>(`${apiRoutesPortalMasters.WINSOME_WAGES_EXPORT}?${query}`, "GET");
+    if (err || !data) return err || "Export failed";
+    if (data.data.length === 0) return NOTHING_TO_EXPORT;
+    const { exportWagesPdf } = await import("../wagesSalaryProcess/wagesRegisterExport");
+    await exportWagesPdf(data.data, {
       companyName: selectedCompany?.co_name ?? "",
       fneDate: data.period.to_date,
       periodName: data.period.name,
-    };
+    }, data.persons_worked);
+    return null;
+  };
+
+  const handleExport = async (kind: "excel" | "pdf") => {
+    if (branchId == null || !pcode) return;
+    setExporting(kind);
+    const query = `branch_id=${branchId}&pcode=${pcode}`;
     try {
-      await (kind === "excel" ? exportWagesExcel(data.data, header) : exportWagesPdf(data.data, header));
+      const err = await (kind === "excel" ? downloadExcel(query) : downloadPdf(query));
+      if (err) setError(err);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Export failed");
     }
