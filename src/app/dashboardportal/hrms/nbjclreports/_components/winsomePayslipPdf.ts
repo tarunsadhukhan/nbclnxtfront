@@ -115,7 +115,13 @@ const fmt = (s: Slip, k: string, f: Fmt) => {
 };
 const str = (s: Slip, k: string) => String(s[k] ?? "").trim();
 
-const dmy = (iso: string) => iso.split("-").reverse().join("/");
+export const dmy = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Mill and agreement lines under the company name of the wages slips and the pay sheet. */
+export const UNIT_LINE = "(UNIT -  RAMESHWARA JUTE MILLS,MUKTAPUR.SAMASTIPUR)";
+/** Legacy formula @AgreementDate, by the period's end (YYYY-MM-DD). */
+export const agreementLine = (toDate: string) =>
+  `WAGES AS PER TRIPARTITE AGREEMENT DT.${toDate < "2026-09-15" ? "10/09/2020" : "06/06/2026"}`;
 
 /** Build the PDF of every slip and save it under the job's filename. */
 export async function saveWinsomePayslipPdf(job: PayslipJob): Promise<void> {
@@ -126,8 +132,6 @@ export async function saveWinsomePayslipPdf(job: PayslipJob): Promise<void> {
     company: job.company,
     from_date: dmy(job.fromDate),
     to_date: dmy(job.toDate),
-    // legacy formula @AgreementDate (same in both rpts)
-    agreement_date: job.toDate < "2026-09-15" ? "10/09/2020" : "06/06/2026",
   };
   const x = (tw: number) => X0 + tw * MM;
   const right = (txt: string, l: number, w: number, y: number) => doc.text(txt, x(l + w) - 0.8, y, { align: "right" });
@@ -145,8 +149,8 @@ export async function saveWinsomePayslipPdf(job: PayslipJob): Promise<void> {
     doc.text(`From Date : ${h.from_date}`, x(10995), y(300) + 3);
     doc.text(`To Date : ${h.to_date}`, x(10995), y(300) + 7);
     doc.setFont("helvetica", "normal").setFontSize(7.5);
-    doc.text("(UNIT -  RAMESHWARA JUTE MILLS,MUKTAPUR.SAMASTIPUR)", mid, y(520) + 3, { align: "center" });
-    doc.text(`WAGES AS PER TRIPARTITE AGREEMENT DT.${h.agreement_date}`, mid, y(520) + 6, { align: "center" });
+    doc.text(UNIT_LINE, mid, y(520) + 3, { align: "center" });
+    doc.text(agreementLine(job.toDate), mid, y(520) + 6, { align: "center" });
 
     // PF / ESI / UAN / Department line
     doc.setFontSize(8);

@@ -15,8 +15,10 @@ import {
  * Winsome Reports (ports of the legacy Winsome Smart-Eye reports): /hrms/winsomereports/<group>/<report>
  * is the backend registry key "<group>/<report>"; anything else shows the hub landing.
  */
-/** "Export to PDF" of these reports prints pay slips: the legacy Crystal wages slips, and the staff salary slip. */
+/** "Export to PDF" of these reports prints a legacy layout: the Crystal wages pay sheets and slips, and the staff salary slip. */
 const SLIP_LAYOUTS = {
+  "wages/wagesPaysheet": "paysheet",
+  "wages/wagesPaysheetOt": "paysheetOt",
   "wages/wagesPayslip": "wages",
   "wages/wagesPayslipOt": "ot",
   "staffCheckList/salarySlip": "staff",

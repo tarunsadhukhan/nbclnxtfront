@@ -84,8 +84,8 @@ interface NbjclReportViewProps {
   }) => Promise<NbjclReportResult>;
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
-  /** Report key -> legacy pay slip layout: "Export to PDF" draws the slips instead of the grid. */
-  slipLayouts?: Record<string, PayslipLayout | "staff">;
+  /** Report key -> legacy print layout: "Export to PDF" draws the slips / pay sheet instead of the grid. */
+  slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt">;
   /** Saved figures of a report's typed inputs for a date, to fill the boxes when the date changes. */
   loadInputs?: (report: string, branchId: number, dateTo: string) => Promise<Record<string, number | null>>;
   /** Saves the typed figures of a date (the "Save figures" button). */
@@ -220,6 +220,18 @@ export default function NbjclReportView({
         selectedCompany?.co_name ?? "",
         `StaffSalarySlip_${loaded.f.dateTo.slice(0, 7)}.pdf`,
       );
+      return;
+    }
+    if (slipLayout === "paysheet" || slipLayout === "paysheetOt") {
+      const ot = slipLayout === "paysheetOt";
+      const { saveWinsomePaysheetPdf } = await import("./winsomePaysheetPdf");
+      await saveWinsomePaysheetPdf({
+        layout: ot ? "ot" : "wages",
+        filename: `${ot ? "WagesPaySheet_OT_WIL" : "WagesPaySheet_WIL"}_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
       return;
     }
     const { saveWinsomePayslipPdf } = await import("./winsomePayslipPdf");
