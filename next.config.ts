@@ -5,6 +5,12 @@ const nextConfig: NextConfig = {
   // Without this, Next blocks /_next/* dev resources (incl. the HMR socket)
   // from those hosts, so the browser never picks up code changes.
   allowedDevOrigins: ['*.189.72.144.77.nip.io'],
+  experimental: {
+    // The /api rewrite proxy gives up at 30s by default. Wages processing runs
+    // longer: the backend kept going while the browser saw a bare 500.
+    // Matches nginx proxy_read_timeout (600s).
+    proxyTimeout: 600_000,
+  },
   images: {
     // Allow image optimization for localhost subdomains
     remotePatterns: [
