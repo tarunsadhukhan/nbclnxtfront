@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Dev server is reached via <tenant>.189.72.144.77.nip.io (nginx -> :3010).
+  // Dev server is reached via <tenant>.189.72.144.77.nip.io and
+  // <tenant>.dev.45.58.59.71.nip.io (nginx -> :3010).
   // Without this, Next blocks /_next/* dev resources (incl. the HMR socket)
   // from those hosts, so the browser never picks up code changes.
-  allowedDevOrigins: ['*.189.72.144.77.nip.io'],
+  allowedDevOrigins: ['*.189.72.144.77.nip.io', '*.dev.45.58.59.71.nip.io'],
   experimental: {
     // The /api rewrite proxy gives up at 30s by default. Wages processing runs
     // longer: the backend kept going while the browser saw a bare 500.
