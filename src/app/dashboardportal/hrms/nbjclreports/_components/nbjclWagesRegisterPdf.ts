@@ -29,7 +29,8 @@ const HEAD_LINES = [19.9, 23.37, 26.88, 31.11];
 const LINES = [3.34, 7.32, 11.17, 14.98]; // the four figure lines, from the top of the worker
 const CODE_LINE = 3.89;
 const NAME_LINE = 7.65;
-const SIZE = 8;
+const SIZE = 7.3; // Helvetica as wide as the legacy 6.6pt Verdana
+const NET_SIZE = 8.2; // net payable, legacy 7.4pt
 /** Working hours of a month: the rates are printed per month of 26 days of 8 hours. */
 const MONTH_HOURS = 208;
 
@@ -85,12 +86,12 @@ export async function saveNbjclWagesRegisterPdf(job: WagesRegisterJob): Promise<
   const printed = printedAt(new Date());
 
   const drawPage = (page: number) => {
-    doc.setLineWidth(0.13);
-    font(true, SIZE + 1);
+    doc.setLineWidth(0.05);
+    font(true, 7.5);
     doc.text("WAGES REGISTER", TEXT_X, 9.57);
     // the legacy print abbreviates the company name
     doc.text(job.company.toUpperCase().replace(/LIMITED$/, "LTD"), 147.6, 9.57, { align: "center" });
-    font(false, 10);
+    font(false, 8.9);
     doc.text(`FNE Date :${dmy(job.toDate)}`, TEXT_X, 14.77);
     rule(16.17);
     font(false, SIZE);
@@ -107,10 +108,10 @@ export async function saveNbjclWagesRegisterPdf(job: WagesRegisterJob): Promise<
     right("DA Rate", RIGHT_OF_CODE, y4);
     for (const [x, cells] of COLS) cells.forEach((c, i) => c && right(c[0], x, HEAD_LINES[i]));
     rule(32.81);
-    font(false, 7);
+    font(false, 6.2);
     doc.text(printed, 21.6, 207.73);
-    font(false, SIZE);
-    right(`Page ${page} of ${pages}`, 261, 208.24);
+    font(false, 7.2);
+    right(`Page ${page} of ${pages}`, 259.9, 208.24);
   };
 
   const drawWorker = (r: Row, top: number) => {
@@ -134,7 +135,7 @@ export async function saveNbjclWagesRegisterPdf(job: WagesRegisterJob): Promise<
       cells.forEach((c, i) => {
         if (!c) return;
         const field = c[1];
-        if (field === "netpayable") doc.setFontSize(9.5);
+        if (field === "netpayable") doc.setFontSize(NET_SIZE);
         right(field === "esino" ? str(r, field) : num(r, field).toFixed(2), x, top + LINES[i]);
         doc.setFontSize(SIZE);
       });
