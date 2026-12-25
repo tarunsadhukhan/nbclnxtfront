@@ -51,6 +51,8 @@ type CommonGridProps<RowType extends GridValidRowModel> = {
   showLoadingUntilLoaded?: boolean;
   /** Grow the grid to fit all rows so the page scrolls instead of the grid. */
   autoHeight?: boolean;
+  /** Classic grid row height in px (default 26) — raise it for rows with thumbnails. */
+  rowHeight?: number;
 };
 
 type IndexWrapperProps<RowType extends GridValidRowModel & { id?: string | number }> = CommonGridProps<RowType> & {
@@ -97,6 +99,7 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
   loading = false,
   showLoadingUntilLoaded = false,
   autoHeight = true,
+  rowHeight = 26,
   search,
   createAction,
   onView,
@@ -367,7 +370,7 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
             disableColumnFilter={disableColumnFilter}
             showToolbar={showGridToolbar}
             hideFooter
-            rowHeight={26}
+            rowHeight={rowHeight}
             columnHeaderHeight={28}
             disableRowSelectionOnClick
             // Mirrors MuiDataGrid's id fallback — a few master tables key on co_id.

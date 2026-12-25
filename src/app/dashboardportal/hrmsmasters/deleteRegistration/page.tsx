@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogActions,
@@ -18,6 +19,7 @@ import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import {
   deleteEmployeeFace,
+  employeeFacePhotoUrl,
   fetchEmployeeFace,
   type EmployeeFaceRow,
 } from "@/utils/hrmsReportService";
@@ -45,6 +47,7 @@ export default function DeleteRegistrationPage() {
     page: 0,
   });
   const [confirmRow, setConfirmRow] = useState<EmployeeFaceRow | null>(null);
+  const [photoRow, setPhotoRow] = useState<EmployeeFaceRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
@@ -113,7 +116,33 @@ export default function DeleteRegistrationPage() {
       { field: "emp_name", headerName: "Name", flex: 1, minWidth: 200 },
       { field: "department", headerName: "Department", flex: 1, minWidth: 150 },
       { field: "sub_department", headerName: "Sub Department", flex: 1, minWidth: 150 },
-      { field: "has_photo", headerName: "Photo", width: 90 },
+      {
+        field: "has_photo",
+        headerName: "Photo",
+        width: 90,
+        align: "center",
+        headerAlign: "center",
+        renderCell: (params) =>
+          params.row.has_photo === "Yes" && coId != null ? (
+            <Box
+              component="button"
+              type="button"
+              title="View photo"
+              onClick={() => setPhotoRow(params.row)}
+              sx={{ display: "inline-flex", p: 0, border: 0, background: "none", cursor: "pointer", verticalAlign: "middle" }}
+            >
+              <Box
+                component="img"
+                loading="lazy"
+                src={employeeFacePhotoUrl(coId, params.row.id)}
+                alt={params.row.emp_name ?? "Employee photo"}
+                sx={{ width: 48, height: 48, objectFit: "cover", borderRadius: 1 }}
+              />
+            </Box>
+          ) : (
+            "No"
+          ),
+      },
       { field: "updated_date_time", headerName: "Registered On", width: 150 },
       {
         field: "__delete",
@@ -137,7 +166,7 @@ export default function DeleteRegistrationPage() {
         ),
       },
     ],
-    [canDelete],
+    [canDelete, coId],
   );
 
   const subtitle = loading
@@ -160,6 +189,7 @@ export default function DeleteRegistrationPage() {
       paginationModel={paginationModel}
       onPaginationModelChange={setPaginationModel}
       loading={loading}
+      rowHeight={56}
       showLoadingUntilLoaded
       search={{
         value: empCode,
@@ -186,6 +216,25 @@ export default function DeleteRegistrationPage() {
           <Button onClick={handleDelete} color="error" variant="contained" disabled={deleting}>
             Yes
           </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={photoRow != null} onClose={() => setPhotoRow(null)}>
+        <DialogTitle>
+          {[photoRow?.emp_code, photoRow?.emp_name].filter(Boolean).join(" - ")}
+        </DialogTitle>
+        <DialogContent>
+          {photoRow && coId != null && (
+            <Box
+              component="img"
+              src={employeeFacePhotoUrl(coId, photoRow.id)}
+              alt={photoRow.emp_name ?? "Employee photo"}
+              sx={{ display: "block", maxWidth: "100%", maxHeight: "70vh" }}
+            />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPhotoRow(null)}>Close</Button>
         </DialogActions>
       </Dialog>
 
