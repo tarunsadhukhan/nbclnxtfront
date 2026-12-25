@@ -6,6 +6,9 @@ import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
 import NbjclReportView from "../_components/NbjclReportView";
 import { fetchNbjclReport, fetchNbjclReportsSetup } from "@/utils/nbjclReportService";
 
+/** Reports whose "Export to PDF" prints the legacy layout instead of the grid. */
+const SLIP_LAYOUTS = { "wages/wagesRegister": "wagesRegister" } as const;
+
 /**
  * NBJCL Reports hub and every report group except Attendance Register (which has its own route):
  * /hrms/nbjclreports/<group>/<report> is the backend registry key "<group>/<report>"; anything else
@@ -14,7 +17,14 @@ import { fetchNbjclReport, fetchNbjclReportsSetup } from "@/utils/nbjclReportSer
 function Content() {
   const { slug } = useParams<{ slug?: string[] }>();
   if (!slug || slug.length !== 2) return <ReportsHubLanding title="NBJCL Reports" />;
-  return <NbjclReportView reportKey={slug.join("/")} loadSetup={fetchNbjclReportsSetup} loadReport={fetchNbjclReport} />;
+  return (
+    <NbjclReportView
+      reportKey={slug.join("/")}
+      loadSetup={fetchNbjclReportsSetup}
+      loadReport={fetchNbjclReport}
+      slipLayouts={SLIP_LAYOUTS}
+    />
+  );
 }
 
 export default function NbjclReportsPage() {
