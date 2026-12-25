@@ -15,6 +15,8 @@ const SLIP_LAYOUTS = {
   "loanAndAdvances/pfLoanRegisterSummay": "pfLoanSummary",
   "loanAndAdvances/pfLoanRegisterWorkerWise": "pfLoanWorker",
   "wagesMonthlyReports/ptaxStatement": "ptaxStatement",
+  "new/advanceStatementWorker": "advanceWorker",
+  "new/advanceStatementStaff": "advanceStaff",
   "new/loanAndPfStatement": "loanPfStatement",
 } as const;
 
