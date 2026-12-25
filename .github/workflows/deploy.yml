@@ -59,22 +59,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copy compose file to VPS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          source: docker-compose.yml
-          target: /opt/nbjcl/nbclerp3ui
-
-      - name: Pull image and restart container
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script: |
+      # One SSH connection for everything, tried again when the server does not answer. The scp-action
+      # opened several in a row, and the server let the first in and left a later one unanswered
+      # ("dial tcp ***:22: i/o timeout"), so the deploy died before it pulled the image.
+      - name: Copy compose file, pull image and restart container
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/vps_key"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$key"
+          {
+            printf 'COMPOSE=%q REGISTRY_USER=%q REGISTRY_TOKEN=%q\n' \
+              "$(base64 -w0 docker-compose.yml)" "$REGISTRY_USER" "$REGISTRY_TOKEN"
+            cat <<'REMOTE'
+          deploy() {
             # set -e: without it a failed `docker compose pull` fell through to
             # `up -d`, which reported "Container nbclerp-frontend Running" for the
             # OLD image — the deploy silently no-op'd and only died on the prune.
@@ -86,9 +89,26 @@ jobs:
             # One lock file shared by both repos serialises them on the host.
             exec 9>/tmp/nbclerp-deploy.lock
             flock -w 900 9
+            mkdir -p /opt/nbjcl/nbclerp3ui
             cd /opt/nbjcl/nbclerp3ui
+            echo "$COMPOSE" | base64 -d > docker-compose.yml.new
+            mv docker-compose.yml.new docker-compose.yml
             docker network inspect nbclerp >/dev/null 2>&1 || docker network create nbclerp
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
             docker compose pull
             docker compose up -d
             docker image prune -f
+          }
+          deploy </dev/null
+          REMOTE
+          } > "$RUNNER_TEMP/deploy.sh"
+          for attempt in 1 2 3 4 5; do
+            code=0
+            ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 \
+              -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" bash -s < "$RUNNER_TEMP/deploy.sh" || code=$?
+            # 255 is ssh itself failing; any other code is the deploy's own result
+            [ "$code" -eq 255 ] || exit "$code"
+            echo "No connection to the server (attempt $attempt)"
+            [ "$attempt" -eq 5 ] || sleep 60
+          done
+          exit 255
