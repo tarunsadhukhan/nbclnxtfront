@@ -16,6 +16,8 @@ export interface NbjclReportMeta {
   span: "day" | "fortnight" | "month" | "thisYear" | "lastYear";
   /** The report's one filter (shift, department or main shift), if it has one. */
   extra: { label: string; options: { value: string; label: string }[] } | null;
+  /** Further filters, sent as query parameters of these names; without options it is a text box. */
+  filters?: { name: string; label: string; options?: { value: string; label: string }[] }[];
   /** One-page report: the Excel export stretches its rows to fill the A4 landscape page. */
   fill_page?: boolean;
   /** Numbers typed on the page (e.g. production figures), sent as query parameters of these names. */
@@ -78,11 +80,13 @@ export async function fetchAttendanceRegisterReport(p: {
   dateTo: string;
   extra: string;
   inputs?: Record<string, string>;
+  /** Values of the report's further filters, by name. */
+  filters?: Record<string, string>;
 }): Promise<NbjclReportResult> {
   const qs = new URLSearchParams({ branch_id: String(p.branchId), date_to: p.dateTo });
   if (p.dateFrom) qs.set("date_from", p.dateFrom);
   if (p.extra) qs.set("extra", p.extra);
-  for (const [k, v] of Object.entries(p.inputs ?? {})) if (v.trim()) qs.set(k, v.trim());
+  for (const [k, v] of Object.entries({ ...p.inputs, ...p.filters })) if (v.trim()) qs.set(k, v.trim());
   const url = `${apiRoutesPortalMasters.NBJCL_ATTENDANCE_REGISTER}/${encodeURIComponent(p.report)}?${qs.toString()}`;
   const result = await fetchWithCookie<NbjclReportResult>(url);
   if (result.error || !result.data) {

@@ -81,6 +81,7 @@ interface NbjclReportViewProps {
     dateTo: string;
     extra: string;
     inputs?: Record<string, string>;
+    filters?: Record<string, string>;
   }) => Promise<NbjclReportResult>;
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
@@ -152,6 +153,7 @@ export default function NbjclReportView({
         dateTo: f.dateTo,
         extra: f.extra,
         inputs: inputsRef.current,
+        filters: f.filters,
       });
       setColumns(toGridColumns(res.columns));
       setColumnGroups(toColumnGroups(res.columns));
@@ -316,6 +318,7 @@ export default function NbjclReportView({
         initialDateTo={meta.dates === "single" && meta.span === "day" ? yesterdayIso() : period.to}
         extra={meta.extra ?? undefined}
         initialExtra=""
+        filters={meta.filters}
         fetcher={fetcher}
         columns={columns}
         getRowId={(r) => r.id}

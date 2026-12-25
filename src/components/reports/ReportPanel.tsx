@@ -30,12 +30,19 @@ export interface ReportFilters {
   dateFrom: string;
   dateTo: string;
   extra: string;
+  /** Values of the panel's further `filters`, by name ("" or missing = all). */
+  filters: Record<string, string>;
 }
 
 interface ExtraSelect {
   label: string;
   /** Omit for a free-text box instead of a dropdown (e.g. Item Code). */
   options?: { value: string; label: string }[];
+}
+
+/** A further filter beside `extra`, identified by name. */
+interface NamedFilter extends ExtraSelect {
+  name: string;
 }
 
 interface ReportPanelProps<TRow extends GridValidRowModel> {
@@ -52,6 +59,8 @@ interface ReportPanelProps<TRow extends GridValidRowModel> {
   /** Optional single-select filter (e.g. Receipts/Issues/All). */
   extra?: ExtraSelect;
   initialExtra?: string;
+  /** Further filters (dropdowns, or text boxes when they have no options). */
+  filters?: NamedFilter[];
   /** Fetches the rows for the submitted filters. */
   fetcher: (filters: ReportFilters) => Promise<TRow[]>;
   columns: GridColDef<TRow>[];
@@ -93,6 +102,7 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
   singleLabel = "Date",
   extra,
   initialExtra = "",
+  filters,
   fetcher,
   columns,
   getRowId,
@@ -120,6 +130,7 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
   const [dateFrom, setDateFrom] = useState<string>(initialDateFrom);
   const [dateTo, setDateTo] = useState<string>(initialDateTo);
   const [extraValue, setExtraValue] = useState<string>(initialExtra);
+  const [filterValues, setFilterValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
     onDateChange?.(branchId, dateTo);
@@ -137,14 +148,14 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
     setLoading(true);
     setError(null);
     try {
-      setRows(await fetcher({ branchId, dateFrom, dateTo, extra: extraValue }));
+      setRows(await fetcher({ branchId, dateFrom, dateTo, extra: extraValue, filters: filterValues }));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load report");
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [branchId, dateFrom, dateTo, extraValue, fetcher]);
+  }, [branchId, dateFrom, dateTo, extraValue, filterValues, fetcher]);
 
   // One automatic load once a branch is available; afterwards only on Submit.
   const didInit = useRef(false);
@@ -176,7 +187,11 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
           : "";
     // Selected dropdown filter (e.g. "Work Type: Duty") goes on the period line.
     const extraLabel = extra?.options?.find((o) => o.value === extraValue)?.label;
-    const reportFor = [period, extraLabel && `${extra?.label}: ${extraLabel}`]
+    const filterTexts = (filters ?? []).map((flt) => {
+      const value = filterValues[flt.name]?.trim();
+      return value && `${flt.label}: ${flt.options?.find((o) => o.value === value)?.label ?? value}`;
+    });
+    const reportFor = [period, extraLabel && `${extra?.label}: ${extraLabel}`, ...filterTexts]
       .filter(Boolean)
       .join(", ");
     const header = {
@@ -199,6 +214,8 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
     dateTo,
     extra,
     extraValue,
+    filters,
+    filterValues,
     columns,
     rows,
     exportName,
@@ -308,6 +325,27 @@ export default function ReportPanel<TRow extends GridValidRowModel>({
               </Select>
             </FormControl>
           )}
+
+          {filters?.map((flt) => (
+            <TextField
+              key={flt.name}
+              select={Boolean(flt.options)}
+              label={flt.label}
+              value={filterValues[flt.name] ?? ""}
+              onChange={(e) => setFilterValues((v) => ({ ...v, [flt.name]: e.target.value }))}
+              onKeyDown={(e) => {
+                if (!flt.options && e.key === "Enter") void runFetch();
+              }}
+              size="small"
+              sx={{ width: 170 }}
+            >
+              {flt.options?.map((o) => (
+                <MenuItem key={o.value} value={o.value}>
+                  {o.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          ))}
 
           <Button
             variant="contained"
