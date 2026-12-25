@@ -46,6 +46,13 @@ export async function exportRowsToPdf<T extends GridValidRowModel>(
   const leadField = String(columns[0]?.field ?? "");
   const levels = rows.map((r) => reportTotalLevel(r, leadField));
 
+  /** A column's own heading, aligned like the figures under it. */
+  const heading = (c: GridColDef<T>, rowSpan = 1) => ({
+    content: c.headerName ?? String(c.field),
+    rowSpan,
+    styles: { halign: columnAlign(c as GridColDef) },
+  });
+
   autoTable(doc, {
     startY: y + 2,
     head: columnGroups?.length
@@ -53,13 +60,13 @@ export async function exportRowsToPdf<T extends GridValidRowModel>(
           reportHeaderBands(columns, columnGroups).map((b) =>
             b.group
               ? { content: b.headerName, colSpan: b.span, styles: { halign: "center" as const } }
-              : { content: b.headerName, rowSpan: 2 },
+              : heading(columns[b.start], 2),
           ),
           columns
             .filter((c) => columnGroups.some((g) => g.fields.includes(String(c.field))))
-            .map((c) => c.headerName ?? String(c.field)),
+            .map((c) => heading(c)),
         ]
-      : [columns.map((c) => c.headerName ?? String(c.field))],
+      : [columns.map((c) => heading(c))],
     body: rows.map((r) =>
       columns.map((c) => {
         const v = (r as Record<string, unknown>)[c.field as string];

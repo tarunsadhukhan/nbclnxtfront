@@ -9,6 +9,7 @@ import { useReportBranches } from "@/components/reports/useReportBranches";
 import { yesterdayIso } from "@/components/reports/reportDates";
 import type { ReportColumnGroup } from "@/components/reports/columnGroups";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
+import { FORTNIGHT_MAX_DAYS, periodDays } from "./nbjclFortnightMergePdf";
 import type { PayslipLayout } from "./winsomePayslipPdf";
 import type {
   NbjclReportColumn,
@@ -86,7 +87,7 @@ interface NbjclReportViewProps {
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
   /** Report key -> legacy print layout: "Export to PDF" draws that layout instead of the grid. */
-  slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt" | "deptSummary" | "deptSummaryOt" | "wagesRegister">;
+  slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt" | "deptSummary" | "deptSummaryOt" | "wagesRegister" | "absentingList" | "fortnightMerge" | "leaveRegister" | "loanPfStatement" | "pfLoanWorker" | "wagesDeptSummary" | "ptaxStatement" | "stlChecklist" | "stlPaymentChecklist" | "pfLoanSummary">;
   /** Saved figures of a report's typed inputs for a date, to fill the boxes when the date changes. */
   loadInputs?: (report: string, branchId: number, dateTo: string) => Promise<Record<string, number | null>>;
   /** Saves the typed figures of a date (the "Save figures" button). */
@@ -212,7 +213,12 @@ export default function NbjclReportView({
 
   // Winsome pay slips: "Export to PDF" draws the loaded rows in the legacy Crystal slip layout
   // (jspdf loaded on demand). Legacy prints the From / To typed on its form, so do we.
-  const slipLayout = slipLayouts?.[reportKey];
+  // The fortnight form has 16 day columns, so a longer period prints as the grid.
+  const fitsLayout =
+    slipLayouts?.[reportKey] !== "fortnightMerge" ||
+    !loaded ||
+    periodDays(loaded.f.dateFrom, loaded.f.dateTo) <= FORTNIGHT_MAX_DAYS;
+  const slipLayout = fitsLayout ? slipLayouts?.[reportKey] : undefined;
   const exportSlipsPdf = async () => {
     if (!slipLayout || !loaded) return;
     if (slipLayout === "staff") {
@@ -255,6 +261,105 @@ export default function NbjclReportView({
         rows: loaded.rows,
         toDate: loaded.f.dateTo,
         company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "absentingList") {
+      const { saveNbjclAbsentingListPdf } = await import("./nbjclAbsentingListPdf");
+      await saveNbjclAbsentingListPdf({
+        filename: `AbsentingList_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "stlChecklist" || slipLayout === "stlPaymentChecklist") {
+      const paid = slipLayout === "stlPaymentChecklist";
+      const { saveNbjclStlChecklistPdf } = await import("./nbjclStlChecklistPdf");
+      await saveNbjclStlChecklistPdf({
+        filename: `${paid ? "STLPaymentCheckList" : "STLChecklist"}_NJB_${loaded.f.dateTo}.pdf`,
+        title: paid ? "STL Payment Checklist" : "STL Checklist",
+        rows: loaded.rows,
+        date: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "pfLoanSummary") {
+      const { saveNbjclPfLoanSummaryPdf } = await import("./nbjclPfLoanSummaryPdf");
+      await saveNbjclPfLoanSummaryPdf({
+        filename: `PFLoanRegisterSummary_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "ptaxStatement") {
+      const { saveNbjclPtaxStatementPdf } = await import("./nbjclPtaxStatementPdf");
+      await saveNbjclPtaxStatementPdf({
+        filename: `PTaxStatement_NJB_${loaded.f.dateTo.slice(0, 7)}.pdf`,
+        rows: loaded.rows,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "wagesDeptSummary") {
+      const { saveNbjclWagesDeptSummaryPdf } = await import("./nbjclWagesDeptSummaryPdf");
+      await saveNbjclWagesDeptSummaryPdf({
+        filename: `WagesDepartmentWiseSummary_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "loanPfStatement") {
+      const { saveNbjclLoanPfStatementPdf } = await import("./nbjclLoanPfStatementPdf");
+      await saveNbjclLoanPfStatementPdf({
+        filename: `LoanPFStatement_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "pfLoanWorker") {
+      const { saveNbjclPfLoanWorkerPdf } = await import("./nbjclPfLoanWorkerPdf");
+      await saveNbjclPfLoanWorkerPdf({
+        filename: `PFLoanRegisterWorkerWise_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+        employee: loaded.f.extra,
+      });
+      return;
+    }
+    if (slipLayout === "leaveRegister") {
+      const { saveNbjclLeaveRegisterPdf } = await import("./nbjclLeaveRegisterPdf");
+      await saveNbjclLeaveRegisterPdf({
+        filename: `LeaveRegister_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "fortnightMerge") {
+      const { saveNbjclFortnightMergePdf } = await import("./nbjclFortnightMergePdf");
+      await saveNbjclFortnightMergePdf({
+        filename: `AttendanceFortNightWiseMERGE_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
+        shift: loaded.f.extra,
+        dept: loaded.f.filters.dept ?? "",
       });
       return;
     }

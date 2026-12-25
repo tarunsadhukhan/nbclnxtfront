@@ -7,7 +7,16 @@ import NbjclReportView from "../_components/NbjclReportView";
 import { fetchNbjclReport, fetchNbjclReportsSetup } from "@/utils/nbjclReportService";
 
 /** Reports whose "Export to PDF" prints the legacy layout instead of the grid. */
-const SLIP_LAYOUTS = { "wages/wagesRegister": "wagesRegister" } as const;
+const SLIP_LAYOUTS = {
+  "wages/wagesRegister": "wagesRegister",
+  "wages/wagesDepartmentWiseSummary": "wagesDeptSummary",
+  "wages/stlChecklist": "stlChecklist",
+  "wages/stlPaymentChecklist": "stlPaymentChecklist",
+  "loanAndAdvances/pfLoanRegisterSummay": "pfLoanSummary",
+  "loanAndAdvances/pfLoanRegisterWorkerWise": "pfLoanWorker",
+  "wagesMonthlyReports/ptaxStatement": "ptaxStatement",
+  "new/loanAndPfStatement": "loanPfStatement",
+} as const;
 
 /**
  * NBJCL Reports hub and every report group except Attendance Register (which has its own route):

@@ -10,6 +10,13 @@ import {
   saveAttendanceRegisterInputs,
 } from "@/utils/nbjclReportService";
 
+/** Reports whose "Export to PDF" prints the legacy layout instead of the grid. */
+const SLIP_LAYOUTS = {
+  absentingList: "absentingList",
+  attendanceFortNightWiseMerge: "fortnightMerge",
+  leaveRegister: "leaveRegister",
+} as const;
+
 /**
  * NBJCL Reports > Attendance Register — one page for all 16 reports of the group. The route's
  * last segment is the report key (it matches the seeded menu path).
@@ -23,6 +30,7 @@ function Content() {
       loadReport={fetchAttendanceRegisterReport}
       loadInputs={fetchAttendanceRegisterInputs}
       saveInputs={saveAttendanceRegisterInputs}
+      slipLayouts={SLIP_LAYOUTS}
     />
   );
 }
