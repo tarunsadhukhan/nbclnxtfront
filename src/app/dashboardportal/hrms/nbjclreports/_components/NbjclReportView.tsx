@@ -87,7 +87,7 @@ interface NbjclReportViewProps {
   /** Heading of the hub landing shown for an unknown key. */
   hubTitle?: string;
   /** Report key -> legacy print layout: "Export to PDF" draws that layout instead of the grid. */
-  slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt" | "deptSummary" | "deptSummaryOt" | "wagesRegister" | "absentingList" | "fortnightMerge" | "leaveRegister" | "loanPfStatement" | "pfLoanWorker" | "wagesDeptSummary" | "ptaxStatement" | "stlChecklist" | "stlPaymentChecklist" | "pfLoanSummary" | "advanceWorker" | "advanceStaff">;
+  slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt" | "deptSummary" | "deptSummaryOt" | "wagesRegister" | "absentingList" | "fortnightMerge" | "leaveRegister" | "loanPfStatement" | "pfLoanWorker" | "wagesDeptSummary" | "ptaxStatement" | "stlChecklist" | "stlPaymentChecklist" | "pfLoanSummary" | "advanceWorker" | "advanceStaff" | "outsiderSummary">;
   /** Saved figures of a report's typed inputs for a date, to fill the boxes when the date changes. */
   loadInputs?: (report: string, branchId: number, dateTo: string) => Promise<Record<string, number | null>>;
   /** Saves the typed figures of a date (the "Save figures" button). */
@@ -295,6 +295,17 @@ export default function NbjclReportView({
         staff,
         rows: loaded.rows,
         date: loaded.f.dateTo,
+        company: selectedCompany?.co_name ?? "",
+      });
+      return;
+    }
+    if (slipLayout === "outsiderSummary") {
+      const { saveNbjclOutsiderSummaryPdf } = await import("./nbjclOutsiderSummaryPdf");
+      await saveNbjclOutsiderSummaryPdf({
+        filename: `OutsiderPaymentSummary_NJB_${loaded.f.dateTo}.pdf`,
+        rows: loaded.rows,
+        fromDate: loaded.f.dateFrom,
+        toDate: loaded.f.dateTo,
         company: selectedCompany?.co_name ?? "",
       });
       return;
