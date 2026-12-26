@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { Box, CircularProgress } from "@mui/material";
 import ReportsHubLanding from "@/components/reports/ReportsHubLanding";
 import NbjclReportView from "../_components/NbjclReportView";
+import { REPORT_LAYOUTS } from "../_components/smartEye/smartEyeLayouts";
 import { fetchNbjclReport, fetchNbjclReportsSetup } from "@/utils/nbjclReportService";
 
 /** Reports whose "Export to PDF" prints the legacy layout instead of the grid. */
@@ -35,6 +36,7 @@ function Content() {
       loadSetup={fetchNbjclReportsSetup}
       loadReport={fetchNbjclReport}
       slipLayouts={SLIP_LAYOUTS}
+      smartEyeLayouts={REPORT_LAYOUTS}
     />
   );
 }

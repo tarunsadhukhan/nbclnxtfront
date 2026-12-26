@@ -2,8 +2,8 @@
  * NBJCL Outsider Payment Summary as PDF: the legacy Crystal cross-tab OutSiderPaymentSummary_NJB.rpt (the
  * "Provisional Wages Summary" print) redrawn with jsPDF, landscape Letter. Rows are the loaded rows of NBJCL
  * Reports > Outsider > Outsider Payment Summary (pyhback src/hrms/nbjclreports/outsider.py _xtab): paid amount,
- * hands and work hours per department with a value per date (d0, d1, ...), and a "Total" row whose "entered" lists
- * the dates with entries. Positions are points measured from a legacy print.
+ * hands and work hours per department with a value per date (d0, d1, ...), and "Total" rows, the first with
+ * "entered", the dates that have entries. Positions are points measured from a legacy print.
  */
 import { printedAt } from "./nbjclAbsentingListPdf";
 import { dmy } from "./winsomePayslipPdf";
@@ -69,8 +69,10 @@ export async function saveNbjclOutsiderSummaryPdf(job: OutsiderSummaryJob): Prom
   const font = (bold: boolean, size: number) => doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
   const right = (text: string, x: number, y: number) => doc.text(text, x, y, { align: "right" });
 
-  const total = job.rows.find((r) => r.dept === "Total");
-  const body = job.rows.filter((r) => r !== total);
+  // the Total lines close the rows; the PDF adds them up itself
+  const totalAt = job.rows.findIndex((r) => r.dept === "Total");
+  const total = totalAt < 0 ? undefined : job.rows[totalAt];
+  const body = totalAt < 0 ? job.rows : job.rows.slice(0, totalAt);
   const blocks: Block[] = chunks(body, 3)
     .filter((b) => b.length === 3)
     .map(([paid, hands, hours]) => ({ name: String(paid.dept ?? ""), paid, hands, hours }));

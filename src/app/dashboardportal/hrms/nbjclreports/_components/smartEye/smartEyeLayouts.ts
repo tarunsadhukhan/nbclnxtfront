@@ -1,0 +1,67 @@
+/**
+ * Portal report -> SmartEye layout its PDF is printed in. The Special Advance registers and the worker-wise
+ * Advance register have no .rpt left in the SmartEye folder: they use the layout of their sibling report,
+ * as does Outsider Payment Summary [ Dept. Wise] (that of DeptCode Wise).
+ */
+export const ATTENDANCE_LAYOUTS: Record<string, string> = {
+  attendanceWorkTypeWiseDetails: "AttendanceWokTypeWiseDetails_NJB",
+  attendanceFortNightWise: "AttendanceRegisterFortNightWise_NJB",
+  attendanceFortNightWiseShiftWise: "AttendanceRegisterFortNightShiftWise_NJB",
+  workmenSMusterRollRegisterOfAdultWorkers: "WorkerRollRegister_NJB",
+  attendanceRegisterManual: "AttendanceRegisterManual_NJB",
+  gatePassRegister: "GatePassRegister_NJB",
+  departmentWiseSummary: "DepartmentwiseSummary_NJB",
+  occupationWiseSummary: "OccupationWiseSummary_NJB",
+  dateWiseDeptWiseWorkingHours: "Date_Dept_WT_WHr_NJB",
+  dateWiseDeptWiseWorkingHands: "Date_Dept_WT_WHands_NJB",
+  fortNightWiseWorkerWiseHands: "AttendanceReportFNMainShiftDeptWise_Emp_NJB",
+  attendanceTimeReport: "AttendanceTimeReport_NBJCL",
+  deptWiseOcpWiseHandsSummary: "DepttWiseOcpWiseHandsSummary_NJB",
+};
+
+export const REPORT_LAYOUTS: Record<string, string> = {
+  "registeration/registeredEmployeeDetails": "RegisteredEmployeeDetails_NJB",
+  "registeration/pendingForRegisterationSummary": "PendingForRegistrationSummary_NJB",
+  "registeration/pendingForRegisterationDetails": "PendingForRegistrationDetails_NJB",
+  "registeration/registeredEmployeeUserWiseDateWise": "RegisteredEmployeeUserWiseDateWise_NJB",
+  "wages/workerDailyPaysheet": "WorkerDailyPaySheet_NJB",
+  "wages/workersDeptWiseListOt": "DeptWiseList_OT_NJB",
+  "wages/lwfStatement": "LWFStatement_NJB",
+  "wages/pensionBalanceStatement": "PensionBalStatement_NJB",
+  "wages/workersPfContAdvBalanceStatement": "PFCont_AdvBalStatement_NJB",
+  "wages/recordOnStatement": "RecordOnStatement_NJB",
+  "loanAndAdvances/pfLoanRegisterFortnightWise": "PFLoanRegisterFortnight_NJB",
+  "loanAndAdvances/pfNrLoanRegisterSummary": "PFNRLoanRegisterSummary_NJB",
+  "loanAndAdvances/pfNrLoanRegisterWorkerWise": "PFNRLoanRegisterWorker_NJB",
+  "loanAndAdvances/advanceRegisterSummary": "AdvanceRegisterSummary_NJB",
+  "loanAndAdvances/advanceRegisterFortnightWise": "AdvanceRegisterFortnight_NJB",
+  "loanAndAdvances/advanceRegisterWorkerWise": "AdvanceRegisterFortnight_NJB",
+  "loanAndAdvances/specialAdvanceRegisterSummary": "AdvanceRegisterSummary_NJB",
+  "loanAndAdvances/specialAdvanceRegisterWorkerWise": "AdvanceRegisterFortnight_NJB",
+  "loanAndAdvances/detailsOfSpecialAdvance": "SpecialAdvanceList_NJB",
+  "loanAndAdvances/detailsOfWagesAdvance": "WagesAdvanceList_NJB",
+  "salary/monthlyPaidStaffPayslip": "SalarySlip_Clerk2_NJB",
+  "salary/monthlyPaidStaffSalarySlip": "SalarySlip_Staff_NJB",
+  "salary/leaveBalanceStatement": "LeaveBalStatement_NJB",
+  "salary/deptSummaryClerkStaff": "SalarySummaryDept_NJB",
+  "salary/grandSummaryClerkStaff": "SalarySummaryGrand_NJB",
+  "salary/incomeTaxStatement": "IncomeTaxStatement_NJB",
+  "salary/licRecoveryStatement": "LIPRecoStatement_NJB",
+  "salary/lwfReportFormD": "LWFStatement_FormD_NJB",
+  "salary/pfcAdvStatement": "PFC_Adv_Statement_NJB",
+  "salary/pfContLoanBalanceStatement": "PFC_LoanBal_Statement_NJB",
+  "salary/pTaxStatement": "PTaxRegister_NJB",
+  "salary/bonusPaySlipStaff": "BonusSlip_Staff_NJB",
+  "outsider/dailyProvisionalWagesSheet": "PayOPWG_NJB",
+  "outsider/outsiderPaymentSummaryDeptcodeWise": "OutSiderPaymentSummary2_NJB",
+  "outsider/outsiderPaymentSummaryDeptWise": "OutSiderPaymentSummary2_NJB",
+  "outsider/outsiderPaymentDetails": "OutSiderPaymentDtl_NJB",
+  "new/nonWorkingWorkerList": "NonWorkingList_NJB",
+  "new/pfLoanRegisterSummay2": "PFLoanRegisterSummary_NJB_2",
+  "providentFundReports/pfTransactionDetails": "PayPFTranDTL_NBJCL",
+  "providentFundReports/pfEmpWiseMonthWiseTransactionPfCard": "PF_EmpWiseMonthWise_NBJCL",
+  "providentFundReports/employeeProvidentFundStatementPfSlip": "PF_EmpWiseStatementSumm_NBJCL",
+};
+
+/** Layouts with a fixed set of 16 day columns: a longer period prints as the grid instead. */
+export const FORTNIGHT_LAYOUTS = ["AttendanceRegisterFortNightWise_NJB", "WorkerRollRegister_NJB"];

@@ -3,6 +3,7 @@ import React, { Suspense } from "react";
 import { useParams } from "next/navigation";
 import { Box, CircularProgress } from "@mui/material";
 import NbjclReportView from "../../_components/NbjclReportView";
+import { ATTENDANCE_LAYOUTS } from "../../_components/smartEye/smartEyeLayouts";
 import {
   fetchAttendanceRegisterInputs,
   fetchAttendanceRegisterReport,
@@ -31,6 +32,7 @@ function Content() {
       loadInputs={fetchAttendanceRegisterInputs}
       saveInputs={saveAttendanceRegisterInputs}
       slipLayouts={SLIP_LAYOUTS}
+      smartEyeLayouts={ATTENDANCE_LAYOUTS}
     />
   );
 }

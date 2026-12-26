@@ -10,6 +10,7 @@ import { yesterdayIso } from "@/components/reports/reportDates";
 import type { ReportColumnGroup } from "@/components/reports/columnGroups";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import { FORTNIGHT_MAX_DAYS, periodDays } from "./nbjclFortnightMergePdf";
+import { FORTNIGHT_LAYOUTS } from "./smartEye/smartEyeLayouts";
 import type { PayslipLayout } from "./winsomePayslipPdf";
 import type {
   NbjclReportColumn,
@@ -88,6 +89,8 @@ interface NbjclReportViewProps {
   hubTitle?: string;
   /** Report key -> legacy print layout: "Export to PDF" draws that layout instead of the grid. */
   slipLayouts?: Record<string, PayslipLayout | "staff" | "paysheet" | "paysheetOt" | "deptSummary" | "deptSummaryOt" | "wagesRegister" | "absentingList" | "fortnightMerge" | "leaveRegister" | "loanPfStatement" | "pfLoanWorker" | "wagesDeptSummary" | "ptaxStatement" | "stlChecklist" | "stlPaymentChecklist" | "pfLoanSummary" | "advanceWorker" | "advanceStaff" | "outsiderSummary">;
+  /** Report key -> SmartEye page layout (smartEye/layouts) its PDF is drawn in. */
+  smartEyeLayouts?: Record<string, string>;
   /** Saved figures of a report's typed inputs for a date, to fill the boxes when the date changes. */
   loadInputs?: (report: string, branchId: number, dateTo: string) => Promise<Record<string, number | null>>;
   /** Saves the typed figures of a date (the "Save figures" button). */
@@ -110,6 +113,7 @@ export default function NbjclReportView({
   loadReport,
   hubTitle = "NBJCL Reports",
   slipLayouts,
+  smartEyeLayouts,
   loadInputs,
   saveInputs,
 }: NbjclReportViewProps) {
@@ -219,6 +223,28 @@ export default function NbjclReportView({
     !loaded ||
     periodDays(loaded.f.dateFrom, loaded.f.dateTo) <= FORTNIGHT_MAX_DAYS;
   const slipLayout = fitsLayout ? slipLayouts?.[reportKey] : undefined;
+  // Every other report prints in SmartEye's page design; a period longer than the design's day columns
+  // prints as the grid.
+  const smartEyeLayout = smartEyeLayouts?.[reportKey];
+  const fitsSmartEye =
+    !smartEyeLayout ||
+    !loaded ||
+    !FORTNIGHT_LAYOUTS.includes(smartEyeLayout) ||
+    periodDays(loaded.f.dateFrom, loaded.f.dateTo) <= FORTNIGHT_MAX_DAYS;
+  const exportSmartEyePdf = async () => {
+    if (!smartEyeLayout || !loaded) return;
+    const { saveSmartEyePdf } = await import("./smartEye/smartEyePdf");
+    await saveSmartEyePdf({
+      layout: smartEyeLayout,
+      title: setup?.[reportKey]?.title ?? "",
+      rows: loaded.rows,
+      fromDate: loaded.f.dateFrom,
+      toDate: loaded.f.dateTo,
+      company: selectedCompany?.co_name ?? "",
+      extra: loaded.f.extra,
+      columnGroups,
+    });
+  };
   const exportSlipsPdf = async () => {
     if (!slipLayout || !loaded) return;
     if (slipLayout === "staff") {
@@ -474,7 +500,7 @@ export default function NbjclReportView({
         getRowId={(r) => r.id}
         exportName={reportKey.replace("/", "-")}
         scroll={rowCount <= SCROLL_ROW_LIMIT}
-        onExportPdf={slipLayout ? exportSlipsPdf : undefined}
+        onExportPdf={slipLayout ? exportSlipsPdf : smartEyeLayout && fitsSmartEye ? exportSmartEyePdf : undefined}
         columnGroups={columnGroups}
         excelOptions={meta.fill_page ? { fillPage: true } : undefined}
         onDateChange={meta.inputs?.length ? onDateChange : undefined}
