@@ -1088,6 +1088,13 @@ const apiRoutesPortalMasters = {
     LEAVE_REQUEST_REJECT: `${API_URL}/hrms/leave_request_reject`,
     LEAVE_LEDGER_BY_EB: `${API_URL}/hrms/leave_ledger`,
     LEAVE_AVAILABLE_LIST: `${API_URL}/hrms/leave_available_list`,
+    LEAVE_EMPLOYEES: `${API_URL}/hrms/leave_employees`,
+    LEAVE_PERIODS: `${API_URL}/hrms/leave_periods`,
+    LEAVE_LIST_PERIODS: `${API_URL}/hrms/leave_list_periods`,
+    LEAVE_CANCEL_LIST: `${API_URL}/hrms/leave_cancel_list`,
+    LEAVE_CANCEL: `${API_URL}/hrms/leave_cancel`,
+    LEAVE_PROCESS_LIST: `${API_URL}/hrms/leave_process_list`,
+    LEAVE_PROCESS: `${API_URL}/hrms/leave_process`,
     WORKER_BY_EB_NO: `${API_URL}/hrms/worker_by_eb_no`,
 
     // ============================================================

@@ -3,6 +3,8 @@
  * Backed by tables `leave_transactions` (header) and `leave_tran_details` (lines).
  */
 
+import type { DayOff } from "../createLeaveRequest/utils/leaveSpan";
+
 export type LeaveRequestStatusId = 21 | 1 | 20 | 3 | 4 | 5 | 6;
 
 export const STATUS_LABELS: Record<number, string> = {
@@ -46,7 +48,10 @@ export interface LeaveRequestListRow {
   leave_type: string;
   leave_from_date: string;
   leave_to_date: string;
+  /** Fortnight the leave was entered in; null for unpaid and older leaves without one. */
+  period_name: string | null;
   non_working_days: number | null;
+  day_off: DayOff | null;
   leave_purpose: string | null;
   status: number;
   status_label?: string;
@@ -71,6 +76,7 @@ export interface LeaveRequestHeader {
   leave_from_date: string;
   leave_to_date: string;
   non_working_days: number | null;
+  day_off?: DayOff | null;
   leave_purpose: string | null;
   status: number;
   updated_by: number | null;
@@ -114,6 +120,8 @@ export interface LeavePeriod {
   name: string;
   from_date: string;
   to_date: string;
+  /** Wages were already run for it. */
+  wages_run?: boolean;
 }
 
 /** A paid leave type whose days are limited by the employee's balance. */
@@ -131,6 +139,33 @@ export interface LeaveAvailableRow {
   leave_type: string;
   years: Record<string, number>;
   total: number;
+}
+
+/** Row of the Leave Cancellation and Leave Process tabs. */
+export interface LeaveProcessRow {
+  id: number;
+  doc_no: string | number | null;
+  eb_no: string;
+  worker_name: string;
+  department: string;
+  leave_from_date: string;
+  leave_to_date: string;
+  leave_days: number;
+  /** Fortnight the leave was entered in. */
+  period_name: string | null;
+  fn_end_date: string | null;
+  /** Fortnight the leave is paid in; null until it is processed. */
+  processed_period: string | null;
+  wages_run: boolean;
+  /** Paid by the wages of its entry period although it is not processed. */
+  already_paid: boolean;
+}
+
+/** Choice of the Employee Code. */
+export interface LeaveEmployee {
+  eb_id: number;
+  eb_no: string;
+  worker_name: string;
 }
 
 export interface WorkerLookupResult {

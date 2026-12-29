@@ -4,13 +4,15 @@ import React, {
   Suspense,
   useCallback,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Alert,
   Box,
-  MenuItem,
+  Checkbox,
+  FormControlLabel,
   Paper,
   Snackbar,
   Stack,
@@ -32,11 +34,37 @@ import {
   type FormMode,
   useLeaveRequestForm,
 } from "./hooks/useLeaveRequestForm";
+import { focusNextField } from "./utils/focusNext";
 import { allocateLeaveYears } from "./utils/leaveYears";
+import {
+  addDays,
+  computeLeaveSpan,
+  splitNonWorkingDays,
+  DAYS_OF_WEEK,
+  type DayOff,
+  MAX_LEAVE_DAYS,
+} from "./utils/leaveSpan";
 import { leaveRequestFormSchema } from "./utils/schema";
 import { STATUS_COLOR, STATUS_LABELS } from "../types/leaveRequestTypes";
+import EmployeeCodeSelect from "../_components/EmployeeCodeSelect";
+import LeaveTypeSelect from "../_components/LeaveTypeSelect";
+import PeriodSelect from "../_components/PeriodSelect";
+import SearchSelect from "../_components/SearchSelect";
+import { formatIsoDate } from "../utils/leaveProcess";
 
 const LIST_PATH = "/dashboardportal/hrms/LeaveRequest";
+
+const DAYS_MESSAGE = `No of Days Leave must be a whole number from 1 to ${MAX_LEAVE_DAYS}`;
+
+const countLeaveDays = (fromDate: string, toDate: string, nonWorkingDays: number): number => {
+  const from = new Date(fromDate);
+  const to = new Date(toDate);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+  const spanDays = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
+  return Math.max(spanDays - (nonWorkingDays || 0), 0);
+};
+
+const DAY_OFF_OPTIONS: readonly DayOff[] = Object.freeze(["" as const, ...DAYS_OF_WEEK]);
 
 function CreateLeaveRequestContent() {
   const router = useRouter();
@@ -59,18 +87,21 @@ function CreateLeaveRequestContent() {
   const defaultBranchId = selectedBranches[0] ?? 0;
 
   const {
-    values,
-    setValues,
+    values: entered,
     updateField,
     updateEbNo,
+    selectEmployee,
+    updateBranch,
     statusId,
     workerName,
     workerInvalid,
     leaveTypeOptions,
     ledger,
     entitlements,
+    employeeInfo,
     savedYears,
     periods,
+    employees,
     savedPeriod,
     approveButton,
     rejectButton,
@@ -78,7 +109,12 @@ function CreateLeaveRequestContent() {
     error,
     setError,
     lookupWorker,
+    lookupOnBlur,
   } = useLeaveRequestForm({ coId: coId ?? "", defaultBranchId, mode, id });
+
+  // After a choice in a dropdown the entry goes on in the next field.
+  const formRef = useRef<HTMLDivElement>(null);
+  const goToNextField = () => focusNextField(formRef.current);
 
   const [saving, setSaving] = useState(false);
   const [snackbar, setSnackbar] = useState<{
@@ -89,7 +125,7 @@ function CreateLeaveRequestContent() {
 
   const isView = mode === "view";
   const canEdit =
-    mode !== "view" && statusId !== 3 && statusId !== 4 && !loadingDetail;
+    mode !== "view" && ![3, 4, 6].includes(statusId) && !loadingDetail;
   const canApprove = mode !== "create" && approveButton && !isView;
   const canReject = mode !== "create" && rejectButton && !isView;
 
@@ -99,15 +135,80 @@ function CreateLeaveRequestContent() {
     [],
   );
 
-  // Actual leave days = inclusive date span minus non-working days. Read-only.
-  const leaveDays = useMemo(() => {
-    const from = new Date(values.leave_from_date);
-    const to = new Date(values.leave_to_date);
-    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
-    const spanDays = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
-    const days = spanDays - (values.non_working_days || 0);
-    return days > 0 ? days : 0;
-  }, [values.leave_from_date, values.leave_to_date, values.non_working_days]);
+  const entitlement = entitlements.find(
+    (e) => e.leave_type_id === entered.leave_type_id,
+  );
+
+  // A leave is entered as From Date, days and day off; the holidays and other dates
+  // are calculated. An existing leave keeps its saved dates until one of these
+  // inputs is changed. `daysText` is null until then: the days of the dates.
+  const byDays = canEdit;
+  const [daysText, setDaysText] = useState<string | null>(null);
+  const dayOff = entered.day_off;
+  const [spanChanged, setSpanChanged] = useState(false);
+  const calculated = byDays && (mode === "create" || spanChanged);
+
+  const span = useMemo(() => {
+    if (!calculated) return null;
+    const days =
+      daysText === null
+        ? countLeaveDays(entered.leave_from_date, entered.leave_to_date, entered.non_working_days)
+        : /^\d+$/.test(daysText)
+          ? Number(daysText)
+          : 0;
+    return computeLeaveSpan(entered.leave_from_date, days, dayOff, employeeInfo.holidays);
+  }, [
+    calculated,
+    daysText,
+    entered.leave_from_date,
+    entered.leave_to_date,
+    entered.non_working_days,
+    dayOff,
+    employeeInfo.holidays,
+  ]);
+
+  const values = useMemo(
+    () =>
+      calculated
+        ? {
+            ...entered,
+            leave_to_date: span?.toDate ?? "",
+            non_working_days: span ? span.restDays + span.holidays : 0,
+          }
+        : entered,
+    [calculated, entered, span],
+  );
+
+  // Actual leave days = inclusive date span minus non-working days.
+  const leaveDays = countLeaveDays(
+    values.leave_from_date,
+    values.leave_to_date,
+    values.non_working_days,
+  );
+  const daysShown = daysText ?? (leaveDays ? String(leaveDays) : "");
+
+  // Until an input is changed, an existing leave shows its saved days off.
+  const daysOff =
+    span ??
+    (calculated
+      ? { restDays: 0, holidays: 0 }
+      : splitNonWorkingDays(
+          entered.leave_from_date,
+          entered.leave_to_date,
+          entered.non_working_days,
+          employeeInfo.holidays,
+        ));
+  // Older leaves have rest days but no day off saved; it is needed to change them.
+  const [savedRestDays, setSavedRestDays] = useState(0);
+  const restDaysToKeep = mode !== "edit" ? 0 : spanChanged ? savedRestDays : daysOff.restDays;
+
+  // Changes an input of the calculation; the days shown so far become the input.
+  const changeSpan = (change: () => void) => {
+    if (!calculated) setSavedRestDays(daysOff.restDays);
+    setDaysText(daysShown);
+    setSpanChanged(true);
+    change();
+  };
 
   // Paid leave: days per leave year, oldest first, limited by the balance. View
   // shows the split as saved. Null for a leave type that has no balance.
@@ -117,11 +218,8 @@ function CreateLeaveRequestContent() {
         ? { years: savedYears, available: 0, exceeded: false }
         : null;
     }
-    const entitlement = entitlements.find(
-      (e) => e.leave_type_id === values.leave_type_id,
-    );
     return entitlement ? allocateLeaveYears(entitlement.years, leaveDays) : null;
-  }, [isView, savedYears, entitlements, values.leave_type_id, leaveDays]);
+  }, [isView, savedYears, entitlement, leaveDays]);
 
   // Until a leave type is chosen the employee's paid leave balance is shown as is.
   const balanceYears =
@@ -140,15 +238,25 @@ function CreateLeaveRequestContent() {
   const periodEnd =
     periodOptions.find((p) => p.pay_period_id === values.pay_period_id)
       ?.to_date ?? "";
+  // Only a paid leave keeps a period; until the employee and leave type are both
+  // known it can be chosen in advance.
+  const periodUsed =
+    Boolean(leaveYears) || (!isView && (!values.leave_type_id || !values.eb_id));
   const afterPeriod = Boolean(
-    leaveYears && periodEnd && values.leave_to_date > periodEnd,
+    leaveYears &&
+      periodEnd &&
+      values.leave_to_date > periodEnd &&
+      !values.continue_leave,
   );
 
   const validateAndGetPayload = useCallback((ebId: number) => {
     const parsed = leaveRequestFormSchema.safeParse({ ...values, eb_id: ebId });
     if (!parsed.success) {
+      const issue = parsed.error.issues[0];
       const firstError =
-        parsed.error.issues[0]?.message ?? "Validation failed";
+        calculated && issue?.path[0] === "leave_to_date"
+          ? DAYS_MESSAGE
+          : (issue?.message ?? "Validation failed");
       showSnack(firstError, "error");
       return null;
     }
@@ -175,15 +283,24 @@ function CreateLeaveRequestContent() {
       leave_from_date: parsed.data.leave_from_date,
       leave_to_date: parsed.data.leave_to_date,
       non_working_days: parsed.data.non_working_days,
+      day_off: parsed.data.day_off,
+      continue_leave: leaveYears ? parsed.data.continue_leave : undefined,
       leave_purpose: parsed.data.leave_purpose,
     };
-  }, [values, showSnack, leaveYears, leaveDays, afterPeriod]);
+  }, [values, showSnack, leaveYears, leaveDays, afterPeriod, calculated]);
 
   const handleSave = useCallback(async () => {
     // Resolve the emp code via API if it hasn't been (e.g. save clicked before
     // the blur lookup ran), then validate against that fresh eb_id.
     let ebId = values.eb_id;
-    if (values.eb_no && !ebId) ebId = await lookupWorker();
+    if (values.eb_no && !ebId) {
+      ebId = await lookupWorker();
+      // The balance and holidays just loaded can change the calculated dates.
+      if (ebId) {
+        showSnack("Employee details loaded. Check the leave and save again.", "error");
+        return;
+      }
+    }
     const payload = validateAndGetPayload(ebId);
     if (!payload) return;
     setSaving(true);
@@ -191,7 +308,7 @@ function CreateLeaveRequestContent() {
       if (mode === "create") {
         const res = await createLeaveRequest(payload);
         if (res?.error) throw new Error(res.error);
-        showSnack("Leave request created", "success");
+        showSnack("Leave saved as Approved", "success");
         router.push(LIST_PATH);
       } else if (mode === "edit" && id) {
         const res = await updateLeaveRequest(id, payload);
@@ -252,7 +369,31 @@ function CreateLeaveRequestContent() {
   }, [mode]);
 
   const leaveDaysInvalid =
-    Boolean(values.leave_from_date && values.leave_to_date) && leaveDays <= 0;
+    (calculated
+      ? Boolean(values.leave_from_date && daysText)
+      : Boolean(values.leave_from_date && values.leave_to_date)) && leaveDays <= 0;
+
+  const daysField = (
+    <TextField
+      label="No of Days Leave"
+      size="small"
+      value={byDays ? daysShown : leaveDays}
+      onChange={(e) => changeSpan(() => setDaysText(e.target.value.trim()))}
+      error={leaveDaysInvalid || Boolean(leaveYears?.exceeded)}
+      helperText={
+        leaveDaysInvalid
+          ? byDays
+            ? `Whole number from 1 to ${MAX_LEAVE_DAYS}`
+            : "Must be greater than 0"
+          : leaveYears?.exceeded
+            ? `Balance is ${leaveYears.available}`
+            : undefined
+      }
+      InputProps={{ readOnly: !byDays }}
+      inputProps={{ inputMode: "numeric" }}
+      required={byDays}
+    />
+  );
 
   return (
     <Box className="flex flex-col gap-6 p-4">
@@ -310,7 +451,7 @@ function CreateLeaveRequestContent() {
 
       {error ? <Alert severity="error">{error}</Alert> : null}
 
-      <Paper className="p-4">
+      <Paper className="p-4" ref={formRef}>
         <Typography variant="subtitle1" className="mb-3 font-semibold">
           Leave Details
         </Typography>
@@ -320,36 +461,28 @@ function CreateLeaveRequestContent() {
             className="grid gap-4"
             sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" } }}
           >
-            <TextField
-              select
+            <SearchSelect
               label="Branch"
-              size="small"
-              value={values.branch_id ? String(values.branch_id) : ""}
-              onChange={(e) => {
-                const nextBranch = Number(e.target.value);
-                // Changing branch invalidates the current employee lookup.
-                setValues((prev) => ({
-                  ...prev,
-                  branch_id: nextBranch,
-                  eb_id: 0,
-                }));
-              }}
+              options={branchOptions}
+              value={branchOptions.find((b) => b.branch_id === values.branch_id) ?? null}
+              onChange={(branch) => updateBranch(branch?.branch_id ?? 0)}
+              onPicked={goToNextField}
+              getKey={(b) => b.branch_id}
+              getLabel={(b) => b.branch_name}
+              noOptionsText="No branch found"
               disabled={isView || mode === "edit"}
               required
-            >
-              <MenuItem value="">Select branch</MenuItem>
-              {branchOptions.map((b) => (
-                <MenuItem key={b.branch_id} value={String(b.branch_id)}>
-                  {b.branch_name}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              label="Employee Code"
-              size="small"
+            />
+            <EmployeeCodeSelect
+              employees={employees}
               value={values.eb_no}
-              onChange={(e) => updateEbNo(e.target.value)}
-              onBlur={() => lookupWorker()}
+              onType={updateEbNo}
+              onSelect={(ebNo) => {
+                selectEmployee(ebNo);
+                goToNextField();
+              }}
+              onBlur={lookupOnBlur}
+              autoFocus={mode === "create"}
               disabled={isView || mode === "edit"}
             />
             <TextField
@@ -370,6 +503,22 @@ function CreateLeaveRequestContent() {
                   : undefined
               }
             />
+            {employeeInfo.department ? (
+              <TextField
+                label="Department"
+                size="small"
+                value={employeeInfo.department}
+                InputProps={{ readOnly: true }}
+              />
+            ) : null}
+            {employeeInfo.lastWorkingDate ? (
+              <TextField
+                label="Last Working"
+                size="small"
+                value={formatIsoDate(employeeInfo.lastWorkingDate)}
+                InputProps={{ readOnly: true }}
+              />
+            ) : null}
           </Box>
 
           {/* Row 2: leave type, dates and day counts */}
@@ -377,62 +526,92 @@ function CreateLeaveRequestContent() {
             className="grid gap-4"
             sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(5, 1fr)" } }}
           >
-            <TextField
-              select
-              label="Leave Type"
-              size="small"
+            <LeaveTypeSelect
+              options={leaveTypeOptions}
               value={values.leave_type_id ? String(values.leave_type_id) : ""}
-              onChange={(e) =>
-                updateField("leave_type_id", Number(e.target.value))
-              }
+              onChange={(leaveTypeId) => updateField("leave_type_id", Number(leaveTypeId))}
+              onPicked={goToNextField}
               disabled={isView || !canEdit}
               required
-            >
-              <MenuItem value="">Select leave type</MenuItem>
-              {leaveTypeOptions.map((opt) => (
-                <MenuItem
-                  key={opt.leave_type_id}
-                  value={String(opt.leave_type_id)}
-                >
-                  {opt.leave_type_description || opt.leave_type_code}
-                </MenuItem>
-              ))}
-            </TextField>
-            {leaveYears ? (
-              <TextField
-                select
-                label="Period"
-                size="small"
-                value={values.pay_period_id ? String(values.pay_period_id) : ""}
-                onChange={(e) =>
-                  updateField("pay_period_id", Number(e.target.value))
-                }
-                disabled={isView || !canEdit}
-                helperText={
-                  periodEnd
-                    ? `F/N ends ${periodEnd.split("-").reverse().join("/")}`
+            />
+            <PeriodSelect
+              periods={periodOptions}
+              value={periodUsed ? values.pay_period_id : 0}
+              onChange={(payPeriodId) => updateField("pay_period_id", payPeriodId)}
+              onPicked={goToNextField}
+              disabled={isView || !canEdit || !periodUsed}
+              helperText={
+                !periodUsed
+                  ? "Only for paid leave"
+                  : periodEnd
+                    ? `F/N ends ${formatIsoDate(periodEnd)}`
                     : undefined
-                }
-                required
-              >
-                <MenuItem value="">Select period</MenuItem>
-                {periodOptions.map((p) => (
-                  <MenuItem key={p.pay_period_id} value={String(p.pay_period_id)}>
-                    {p.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            ) : null}
+              }
+              required={Boolean(leaveYears)}
+            />
             <TextField
               label="From Date"
               type="date"
               size="small"
               value={values.leave_from_date}
-              onChange={(e) => updateField("leave_from_date", e.target.value)}
+              onChange={(e) => {
+                const from = e.target.value;
+                if (byDays) changeSpan(() => updateField("leave_from_date", from));
+                else updateField("leave_from_date", from);
+              }}
               disabled={isView || !canEdit}
               InputLabelProps={{ shrink: true }}
               required
             />
+            {daysField}
+            {byDays ? (
+              <>
+                <SearchSelect<DayOff>
+                  label="D/Off"
+                  options={DAY_OFF_OPTIONS}
+                  value={dayOff}
+                  onChange={(day) => changeSpan(() => updateField("day_off", day ?? ""))}
+                  onPicked={goToNextField}
+                  getKey={(day) => day}
+                  getLabel={(day) => day || "None"}
+                  noOptionsText="No day found"
+                  helperText={
+                    restDaysToKeep && !dayOff
+                      ? `Saved with ${restDaysToKeep} rest day(s). Select the day off before changing the leave`
+                      : undefined
+                  }
+                />
+                <TextField
+                  label="Rest Day"
+                  size="small"
+                  value={daysOff.restDays}
+                  InputProps={{ readOnly: true }}
+                />
+                <TextField
+                  label="Holiday"
+                  size="small"
+                  value={daysOff.holidays}
+                  InputProps={{ readOnly: true }}
+                />
+              </>
+            ) : (
+              <>
+              <TextField
+                label="D/Off"
+                size="small"
+                value={dayOff || "None"}
+                disabled
+                InputProps={{ readOnly: true }}
+              />
+              <TextField
+                label="Non Working Days"
+                size="small"
+                value={values.non_working_days}
+                disabled
+                InputProps={{ readOnly: true }}
+              />
+              </>
+            )}
             <TextField
               label="To Date"
               type="date"
@@ -443,36 +622,33 @@ function CreateLeaveRequestContent() {
               error={afterPeriod}
               helperText={afterPeriod ? "After the end of the period" : undefined}
               InputLabelProps={{ shrink: true }}
+              InputProps={{ readOnly: byDays }}
               required
             />
-            <TextField
-              label="Non Working Days"
-              type="number"
-              size="small"
-              value={values.non_working_days}
-              onChange={(e) =>
-                updateField(
-                  "non_working_days",
-                  Math.max(0, Math.trunc(Number(e.target.value)) || 0),
-                )
-              }
-              disabled={isView || !canEdit}
-              inputProps={{ min: 0 }}
-            />
-            <TextField
-              label="No of Days Leave"
-              size="small"
-              value={leaveDays}
-              error={leaveDaysInvalid || Boolean(leaveYears?.exceeded)}
-              helperText={
-                leaveDaysInvalid
-                  ? "Must be greater than 0"
-                  : leaveYears?.exceeded
-                    ? `Balance is ${leaveYears.available}`
-                    : undefined
-              }
-              InputProps={{ readOnly: true }}
-            />
+            {byDays ? (
+              <>
+                <TextField
+                  label="Join Date"
+                  type="date"
+                  size="small"
+                  value={addDays(values.leave_to_date, 1)}
+                  InputLabelProps={{ shrink: true }}
+                  InputProps={{ readOnly: true }}
+                />
+                {leaveYears ? (
+                  <FormControlLabel
+                    label="Allow Continue Leave"
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={values.continue_leave}
+                        onChange={(e) => updateField("continue_leave", e.target.checked)}
+                      />
+                    }
+                  />
+                ) : null}
+              </>
+            ) : null}
           </Box>
 
           <TextField

@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchLeaveLedgerByEb,
+  fetchLeaveEmployees,
+  fetchLeavePeriods,
   fetchLeaveRequestById,
   fetchLeaveTypeOptions,
   fetchWorkerByEbNo,
 } from "@/utils/hrmsService";
 import type {
+  LeaveEmployee,
   LeaveEntitlement,
   LeaveLedgerEntry,
   LeavePeriod,
@@ -22,6 +25,18 @@ export type FormMode = "create" | "edit" | "view";
 
 const ACTIVE_EMP_STATUS = 35;
 
+interface EmployeeInfo {
+  department: string;
+  lastWorkingDate: string;
+  holidays: string[];
+}
+
+const NO_EMPLOYEE_INFO: Readonly<EmployeeInfo> = Object.freeze({
+  department: "",
+  lastWorkingDate: "",
+  holidays: [],
+});
+
 const blankValues: LeaveRequestFormValues = {
   branch_id: 0,
   eb_no: "",
@@ -31,6 +46,8 @@ const blankValues: LeaveRequestFormValues = {
   leave_from_date: "",
   leave_to_date: "",
   non_working_days: 0,
+  day_off: "",
+  continue_leave: false,
   leave_purpose: "",
 };
 
@@ -55,7 +72,9 @@ export function useLeaveRequestForm(params: {
   const [leaveTypeOptions, setLeaveTypeOptions] = useState<LeaveTypeOption[]>([]);
   const [ledger, setLedger] = useState<LeaveLedgerEntry[]>([]);
   const [entitlements, setEntitlements] = useState<LeaveEntitlement[]>([]);
+  const [employeeInfo, setEmployeeInfo] = useState<EmployeeInfo>(NO_EMPLOYEE_INFO);
   const [periods, setPeriods] = useState<LeavePeriod[]>([]);
+  const [employees, setEmployees] = useState<LeaveEmployee[]>([]);
   const [savedPeriod, setSavedPeriod] = useState<LeavePeriod | null>(null);
   const [savedYears, setSavedYears] = useState<LeaveYearBalance[]>([]);
   const [approveButton, setApproveButton] = useState(false);
@@ -71,24 +90,46 @@ export function useLeaveRequestForm(params: {
     [],
   );
 
+  // Number of the latest employee lookup; an answer to an older one is ignored.
+  const lookupRef = useRef(0);
+  // The code being looked up now; "" for none.
+  const lookingUpRef = useRef("");
+
+  const clearLedger = useCallback(() => {
+    setLedger([]);
+    setEntitlements([]);
+    setEmployeeInfo(NO_EMPLOYEE_INFO);
+  }, []);
+
   // Leaves taken and paid leave balances. In edit mode the request's own days
   // are left out (excludeId), so they count as available.
   const loadLedger = useCallback(
-    async (branchId: number, ebNo: string, excludeId?: string) => {
+    async (branchId: number, ebNo: string, excludeId?: string, isStale?: () => boolean): Promise<boolean> => {
       const { data, error: err } = await fetchLeaveLedgerByEb(
         branchId,
         ebNo,
         excludeId,
       );
-      if (err || !data) return;
+      if (isStale?.()) return false;
+      if (err || !data) {
+        setError(err || "Failed to load the leave balance and holidays");
+        return false;
+      }
       const res = data.data as {
         ledgers?: LeaveLedgerEntry[];
         entitlements?: LeaveEntitlement[];
-        periods?: LeavePeriod[];
+        department?: string;
+        last_working_date?: string | null;
+        holidays?: string[];
       };
       setLedger(res?.ledgers ?? []);
       setEntitlements(res?.entitlements ?? []);
-      setPeriods(res?.periods ?? []);
+      setEmployeeInfo({
+        department: res?.department ?? "",
+        lastWorkingDate: res?.last_working_date ?? "",
+        holidays: res?.holidays ?? [],
+      });
+      return true;
     },
     [],
   );
@@ -96,12 +137,13 @@ export function useLeaveRequestForm(params: {
   // Editing the emp code invalidates any previously resolved worker so a stale
   // eb_id can never be submitted; onBlur re-runs lookupWorker to re-resolve.
   const updateEbNo = useCallback((raw: string) => {
+    lookupRef.current += 1;
+    lookingUpRef.current = "";
     setValues((prev) => ({ ...prev, eb_no: raw.toUpperCase(), eb_id: 0 }));
     setWorkerName("");
     setWorkerInvalid(false);
-    setLedger([]);
-    setEntitlements([]);
-  }, []);
+    clearLedger();
+  }, [clearLedger]);
 
   // Load leave types
   useEffect(() => {
@@ -124,6 +166,38 @@ export function useLeaveRequestForm(params: {
       cancelled = true;
     };
   }, [coId]);
+
+  // Employees of the branch to choose from; the code can also be typed without them.
+  useEffect(() => {
+    setEmployees([]);
+    if (mode !== "create" || !values.branch_id) return;
+    let cancelled = false;
+    (async () => {
+      const { data, error: err } = await fetchLeaveEmployees(values.branch_id);
+      if (cancelled) return;
+      if (err || !data) setError(err || "Failed to load the employees");
+      setEmployees(data?.data ?? []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [values.branch_id, mode]);
+
+  // Fortnights of the branch, so the period can be chosen before the employee.
+  useEffect(() => {
+    if (!values.branch_id || mode === "view") return;
+    let cancelled = false;
+    setPeriods([]);
+    (async () => {
+      const { data, error: err } = await fetchLeavePeriods(values.branch_id);
+      if (cancelled) return;
+      if (err || !data) setError(err || "Failed to load the periods");
+      setPeriods(data?.data ?? []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [values.branch_id, mode]);
 
   // Load existing detail for edit/view
   useEffect(() => {
@@ -149,6 +223,10 @@ export function useLeaveRequestForm(params: {
           leave_from_date: h.leave_from_date ?? "",
           leave_to_date: h.leave_to_date ?? "",
           non_working_days: h.non_working_days ?? 0,
+          day_off: h.day_off ?? "",
+          continue_leave: Boolean(
+            detail.pay_period && h.leave_to_date > detail.pay_period.to_date,
+          ),
           leave_purpose: h.leave_purpose ?? "",
         });
         setStatusId(Number(h.status));
@@ -179,32 +257,34 @@ export function useLeaveRequestForm(params: {
     setWorkerName("");
     setWorkerInvalid(true);
     setValues((prev) => ({ ...prev, eb_id: 0 }));
-    setLedger([]);
-    setEntitlements([]);
-  }, []);
+    clearLedger();
+  }, [clearLedger]);
 
   // Resolves the typed emp code against the worker API. Returns the resolved
   // eb_id (0 when unresolved/invalid) so callers like save can validate the
   // code via the API instead of trusting stale state.
-  const lookupWorker = useCallback(async (): Promise<number> => {
+  const lookupWorker = useCallback(async (ebNo: string = values.eb_no): Promise<number> => {
     if (!values.branch_id) {
       setError("Select a branch first");
       return 0;
     }
-    if (!values.eb_no) {
+    if (!ebNo) {
       // Empty code (e.g. blurred after clearing): reset to a neutral state.
       setWorkerName("");
       setWorkerInvalid(false);
       setValues((prev) => ({ ...prev, eb_id: 0 }));
-      setLedger([]);
-      setEntitlements([]);
+      clearLedger();
       return 0;
     }
+    const request = ++lookupRef.current;
+    lookingUpRef.current = ebNo;
+    const isStale = () => request !== lookupRef.current;
     try {
       const { data, error: err } = await fetchWorkerByEbNo(
         values.branch_id,
-        values.eb_no,
+        ebNo,
       );
+      if (isStale()) return 0;
       if (err || !data?.data) {
         markWorkerInvalid();
         return 0;
@@ -220,13 +300,43 @@ export function useLeaveRequestForm(params: {
       setValues((prev) => ({ ...prev, eb_id: w.eb_id }));
       setError(null);
 
-      await loadLedger(values.branch_id, values.eb_no);
+      const loaded = await loadLedger(values.branch_id, ebNo, undefined, isStale);
+      if (isStale()) return 0;
+      if (!loaded) {
+        // Without the balance and holidays the dates would be wrong: look up again on save.
+        setValues((prev) => ({ ...prev, eb_id: 0 }));
+        return 0;
+      }
       return w.eb_id;
     } catch {
+      if (isStale()) return 0;
       markWorkerInvalid();
       return 0;
+    } finally {
+      if (!isStale()) lookingUpRef.current = "";
     }
-  }, [values.branch_id, values.eb_no, markWorkerInvalid, loadLedger]);
+  }, [values.branch_id, values.eb_no, markWorkerInvalid, loadLedger, clearLedger]);
+
+  // Leaving the field looks a typed code up, unless that is done or under way.
+  const lookupOnBlur = useCallback(() => {
+    if (!values.eb_id && !lookingUpRef.current) void lookupWorker();
+  }, [values.eb_id, lookupWorker]);
+
+  const selectEmployee = useCallback((ebNo: string) => {
+    const code = ebNo.trim().toUpperCase();
+    updateEbNo(code);
+    void lookupWorker(code);
+  }, [updateEbNo, lookupWorker]);
+
+  // Another branch means another employee: the code has to be looked up again.
+  const updateBranch = useCallback((branchId: number) => {
+    lookupRef.current += 1;
+    lookingUpRef.current = "";
+    setValues((prev) => ({ ...prev, branch_id: branchId, eb_no: "", eb_id: 0, pay_period_id: 0 }));
+    setWorkerName("");
+    setWorkerInvalid(false);
+    clearLedger();
+  }, [clearLedger]);
 
   const reset = useCallback(() => {
     setValues({ ...blankValues, branch_id: defaultBranchId });
@@ -234,14 +344,13 @@ export function useLeaveRequestForm(params: {
     setWorkerName("");
     setWorkerInvalid(false);
     setEmpStatus(null);
-    setLedger([]);
-    setEntitlements([]);
+    clearLedger();
     setSavedYears([]);
     setSavedPeriod(null);
     setApproveButton(false);
     setRejectButton(false);
     setError(null);
-  }, [defaultBranchId]);
+  }, [defaultBranchId, clearLedger]);
 
   // Apply the sidebar's default branch once it becomes available (create mode).
   useEffect(() => {
@@ -256,6 +365,8 @@ export function useLeaveRequestForm(params: {
     setValues,
     updateField,
     updateEbNo,
+    selectEmployee,
+    updateBranch,
     statusId,
     workerName,
     workerInvalid,
@@ -263,8 +374,10 @@ export function useLeaveRequestForm(params: {
     leaveTypeOptions,
     ledger,
     entitlements,
+    employeeInfo,
     savedYears,
     periods,
+    employees,
     savedPeriod,
     approveButton,
     rejectButton,
@@ -272,6 +385,7 @@ export function useLeaveRequestForm(params: {
     error,
     setError,
     lookupWorker,
+    lookupOnBlur,
     reset,
   };
 }
