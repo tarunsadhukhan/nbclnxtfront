@@ -33,12 +33,17 @@ interface ProcessResult {
   /** daily attendance rows updated by this run */
   changed: number;
   shifts?: { wdate: string; wshift: string; rows: number }[];
+  /** NBJCL only: ATTEN rows replaced / written, as the legacy procedure does */
+  atten?: { deleted: number; inserted: number };
 }
 
 interface AttendanceProcessFormProps {
   /** true = "Attendance Process - BULK" (date range, every shift); false = one date + shift. */
   bulk: boolean;
 }
+
+/** Branch whose process writes ATTEN only (backend LEGACY_SCOPE). */
+const NBJCL_BRANCH_ID = 87;
 
 const today = () => new Date().toLocaleDateString("en-CA");
 
@@ -55,7 +60,8 @@ const bulkSchema = z
  * Winsome legacy "Attendance Process" (ProcessFrm -> Attn_Process) and "Attendance Process - BULK"
  * (FrmProcessBulk -> ATTEN_PROCESS_BULK): applies the legacy DUTY -> OT and one-loom rules to the approved
  * daily_attendance rows and notes each change in their remarks.
- * NBJCL uses the same screens; the backend picks its own rules by branch (second shift DUTY -> VOUCHER).
+ * NBJCL uses the same screens; the backend picks its rules by branch: it rebuilds the ATTEN rows of the dates /
+ * shift from daily_attendance, as the legacy procedure, and changes nothing in daily_attendance.
  * Backend: pyhback src/hrms/winsomeAttendanceProcess.py.
  */
 export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormProps) {
@@ -100,10 +106,12 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
     );
     setRunning(false);
     if (err || !data) return setError(err || "Problem In Process");
+    const { atten, rows, changed, shifts: done } = data.data;
+    const scope = bulk ? `${done?.length ?? 0} date/shift(s)` : `${wdate} shift ${wshift}`;
     setResult(
-      bulk
-        ? `${data.message} ${data.data.shifts?.length ?? 0} date/shift(s), ${data.data.rows} attendance rows checked, ${data.data.changed} updated.`
-        : `${data.message} ${data.data.rows} attendance rows checked for ${wdate} shift ${wshift}, ${data.data.changed} updated.`,
+      atten
+        ? `${data.message} ${scope}: ${atten.inserted} rows written to ATTEN (${atten.deleted} replaced). Daily attendance is not changed.`
+        : `${data.message} ${scope}: ${rows} attendance rows checked, ${changed} updated.`,
     );
   };
 
@@ -149,8 +157,11 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
         <DialogContent>
           <DialogContentText>
             {bulk
-              ? `Do you want to process attendance from ${fromDate} to ${toDate}? Approved daily attendance is updated and each change is written in its remarks.`
-              : `Do you want to process ${wdate} shift ${wshift}? Approved daily attendance is updated and each change is written in its remarks.`}
+              ? `Do you want to process attendance from ${fromDate} to ${toDate}? `
+              : `Do you want to process ${wdate} shift ${wshift}? `}
+            {Number(branchId) === NBJCL_BRANCH_ID
+              ? "The ATTEN rows are written again from approved daily attendance. Daily attendance is not changed."
+              : "Approved daily attendance is updated and each change is written in its remarks."}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
