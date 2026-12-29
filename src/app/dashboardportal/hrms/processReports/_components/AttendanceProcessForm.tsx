@@ -33,6 +33,8 @@ interface ProcessResult {
   /** daily attendance rows updated by this run */
   changed: number;
   shifts?: { wdate: string; wshift: string; rows: number }[];
+  /** NBJCL only: ATTEN rows replaced / written, as the legacy procedure does */
+  atten?: { deleted: number; inserted: number };
 }
 
 interface AttendanceProcessFormProps {
@@ -56,6 +58,7 @@ const bulkSchema = z
  * (FrmProcessBulk -> ATTEN_PROCESS_BULK): applies the legacy DUTY -> OT and one-loom rules to the approved
  * daily_attendance rows and notes each change in their remarks.
  * NBJCL uses the same screens; the backend picks its own rules by branch (second shift DUTY -> VOUCHER).
+ * Its process also rebuilds the ATTEN rows of the dates / shift, as the legacy procedure.
  * Backend: pyhback src/hrms/winsomeAttendanceProcess.py.
  */
 export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormProps) {
@@ -100,10 +103,12 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
     );
     setRunning(false);
     if (err || !data) return setError(err || "Problem In Process");
+    const { atten } = data.data;
+    const attenText = atten ? ` ATTEN: ${atten.inserted} rows written (${atten.deleted} replaced).` : "";
     setResult(
       bulk
-        ? `${data.message} ${data.data.shifts?.length ?? 0} date/shift(s), ${data.data.rows} attendance rows checked, ${data.data.changed} updated.`
-        : `${data.message} ${data.data.rows} attendance rows checked for ${wdate} shift ${wshift}, ${data.data.changed} updated.`,
+        ? `${data.message} ${data.data.shifts?.length ?? 0} date/shift(s), ${data.data.rows} attendance rows checked, ${data.data.changed} updated.${attenText}`
+        : `${data.message} ${data.data.rows} attendance rows checked for ${wdate} shift ${wshift}, ${data.data.changed} updated.${attenText}`,
     );
   };
 
