@@ -30,8 +30,8 @@ export default function LeaveBalancePanel({
   if (!filtered.length) return null;
 
   return (
-    <Paper className="p-4">
-      <Typography variant="subtitle1" className="mb-3 font-semibold">
+    <Paper className="px-4 py-2">
+      <Typography variant="subtitle1" className="mb-1 font-semibold">
         Leave Taken
       </Typography>
       <Table size="small" sx={gridTableSx}>

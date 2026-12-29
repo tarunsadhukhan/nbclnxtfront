@@ -37,6 +37,7 @@ vi.mock("@/components/dashboard/sidebarContext", () => ({
 
 // An open list carries the label of its field too, so a dropdown is found by its role.
 const dropdown = (name: RegExp) => screen.getByRole("combobox", { name });
+const createButton = () => screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
 const valueOf = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
 
 const fill = async (days: string, period: string | null = "DEC/26/01") => {
@@ -145,6 +146,25 @@ describe("paid leave balance on the leave request form", { timeout: 15000 }, () 
       "010135 - MOHINDER PASWAN", "010136 - ARUN DAS"]);
   });
 
+  it("stays open after saving, blank but for the branch, leave type and period", async () => {
+    await fill("5");
+    await waitFor(() => expect(api.createLeaveRequest).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Leave of MOHINDER PASWAN saved as Approved")).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+    const chosen = (name: RegExp) => (dropdown(name) as HTMLInputElement).value;
+    expect([chosen(/Branch/), chosen(/Leave Type/), chosen(/Period/)]).toEqual(["MILL", "PAID LEAVE", "DEC/26/01"]);
+    expect([chosen(/Employee Code/), chosen(/D\/Off/)]).toEqual(["", "None"]);
+    expect([/Worker Name/, /From Date/, /No of Days Leave/, /To Date/, /Reason/].map(valueOf)).toEqual(["", "", "", "", ""]);
+    expect(screen.queryByDisplayValue("BATCHING")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(dropdown(/Employee Code/)));
+
+    // the leave type and period are kept, so the next employee leads on to the dates
+    fireEvent.click(await screen.findByRole("option", { name: "010136 - ARUN DAS" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/From Date/)));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
   it("goes to the next field to fill in after a choice in a dropdown", async () => {
     render(<CreateLeaveRequestPage />);
     const choose = async (label: RegExp, option: string) => {
@@ -197,14 +217,16 @@ describe("paid leave balance on the leave request form", { timeout: 15000 }, () 
     fireEvent.change(code, { target: { value: "010135" } });
     fireEvent.blur(code);
     expect(await screen.findByText("Server busy")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByText("Lookup an employee before submitting")).toBeTruthy();
+    expect(createButton().disabled).toBe(true);
     expect(api.createLeaveRequest).not.toHaveBeenCalled();
   });
 
   it("does not save without a period", async () => {
     await fill("5", null);
-    expect(await screen.findByText("Period is required for a paid leave")).toBeTruthy();
+    expect(createButton().disabled).toBe(true);
+    fireEvent.mouseDown(dropdown(/Period/));
+    fireEvent.click(await screen.findByRole("option", { name: "DEC/26/01" }));
+    expect(createButton().disabled).toBe(false);
     expect(api.createLeaveRequest).not.toHaveBeenCalled();
   });
 
@@ -233,11 +255,28 @@ describe("paid leave balance on the leave request form", { timeout: 15000 }, () 
     expect(valueOf(/To Date/)).toBe("2026-12-08");
   });
 
+  it("can be saved only once all required fields are filled", async () => {
+    await fill("5");
+    await waitFor(() => expect(api.createLeaveRequest).toHaveBeenCalledTimes(1));
+    // blank again after the save
+    await waitFor(() => expect(createButton().disabled).toBe(true));
+    fireEvent.change(dropdown(/Employee Code/), { target: { value: "010135" } });
+    fireEvent.blur(dropdown(/Employee Code/));
+    await screen.findByDisplayValue("BATCHING");
+    fireEvent.change(screen.getByLabelText(/From Date/), { target: { value: "2026-12-07" } });
+    fireEvent.change(screen.getByLabelText(/No of Days Leave/), { target: { value: "2" } });
+    expect(createButton().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: " " } });
+    expect(createButton().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "home" } });
+    expect(createButton().disabled).toBe(false);
+  });
+
   it("lets the days be cleared while typing, but not saved", async () => {
     await fill("");
     expect(valueOf(/No of Days Leave/)).toBe("");
     expect(valueOf(/To Date/)).toBe("");
-    expect(await screen.findByText(/must be a whole number from 1/)).toBeTruthy();
+    expect(createButton().disabled).toBe(true);
     expect(api.createLeaveRequest).not.toHaveBeenCalled();
   });
 

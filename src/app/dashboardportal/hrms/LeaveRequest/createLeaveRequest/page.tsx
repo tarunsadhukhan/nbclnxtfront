@@ -3,6 +3,7 @@
 import React, {
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -34,7 +35,7 @@ import {
   type FormMode,
   useLeaveRequestForm,
 } from "./hooks/useLeaveRequestForm";
-import { focusNextField } from "./utils/focusNext";
+import { focusNextEmptyField, focusNextField } from "./utils/focusNext";
 import { allocateLeaveYears } from "./utils/leaveYears";
 import {
   addDays,
@@ -110,11 +111,18 @@ function CreateLeaveRequestContent() {
     setError,
     lookupWorker,
     lookupOnBlur,
+    startNext,
   } = useLeaveRequestForm({ coId: coId ?? "", defaultBranchId, mode, id });
 
   // After a choice in a dropdown the entry goes on in the next field.
   const formRef = useRef<HTMLDivElement>(null);
   const goToNextField = () => focusNextField(formRef.current);
+  const goToNextEmptyField = () => focusNextEmptyField(formRef.current);
+  // After a save, once the form is shown blank: on to Employee Code, the first field cleared.
+  const [savedCount, setSavedCount] = useState(0);
+  useEffect(() => {
+    if (savedCount) focusNextEmptyField(formRef.current);
+  }, [savedCount]);
 
   const [saving, setSaving] = useState(false);
   const [snackbar, setSnackbar] = useState<{
@@ -249,6 +257,18 @@ function CreateLeaveRequestContent() {
       !values.continue_leave,
   );
 
+  // Saving is possible once every required field is filled; To Date follows from the days.
+  const requiredFilled = Boolean(
+    values.branch_id &&
+      values.leave_type_id &&
+      values.eb_id &&
+      (!leaveYears || values.pay_period_id) &&
+      values.leave_from_date &&
+      values.leave_to_date &&
+      leaveDays > 0 &&
+      values.leave_purpose.trim(),
+  );
+
   const validateAndGetPayload = useCallback((ebId: number) => {
     const parsed = leaveRequestFormSchema.safeParse({ ...values, eb_id: ebId });
     if (!parsed.success) {
@@ -308,8 +328,12 @@ function CreateLeaveRequestContent() {
       if (mode === "create") {
         const res = await createLeaveRequest(payload);
         if (res?.error) throw new Error(res.error);
-        showSnack("Leave saved as Approved", "success");
-        router.push(LIST_PATH);
+        // The page stays open for the next entry, until Back.
+        showSnack(`Leave of ${workerName || values.eb_no} saved as Approved`, "success");
+        startNext();
+        setDaysText(null);
+        setSpanChanged(false);
+        setSavedCount((count) => count + 1);
       } else if (mode === "edit" && id) {
         const res = await updateLeaveRequest(id, payload);
         if (res?.error) throw new Error(res.error);
@@ -330,6 +354,8 @@ function CreateLeaveRequestContent() {
     id,
     router,
     showSnack,
+    workerName,
+    startNext,
   ]);
 
   const handleApprove = useCallback(async () => {
@@ -396,7 +422,7 @@ function CreateLeaveRequestContent() {
   );
 
   return (
-    <Box className="flex flex-col gap-6 p-4">
+    <Box className="flex flex-col gap-2 px-4 py-2">
       <Box className="flex items-center justify-between">
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography variant="h5">{titleText}</Typography>
@@ -423,15 +449,6 @@ function CreateLeaveRequestContent() {
           <Button variant="outline" onClick={() => router.push(LIST_PATH)}>
             Back
           </Button>
-          {canEdit ? (
-            <Button onClick={handleSave} disabled={saving}>
-              {saving
-                ? "Saving..."
-                : mode === "create"
-                  ? "Create"
-                  : "Update"}
-            </Button>
-          ) : null}
           {canApprove ? (
             <Button onClick={handleApprove} disabled={saving}>
               Approve
@@ -451,15 +468,15 @@ function CreateLeaveRequestContent() {
 
       {error ? <Alert severity="error">{error}</Alert> : null}
 
-      <Paper className="p-4" ref={formRef}>
-        <Typography variant="subtitle1" className="mb-3 font-semibold">
+      <Paper className="px-4 py-2" ref={formRef}>
+        <Typography variant="subtitle1" className="font-semibold" sx={{ mb: 1 }}>
           Leave Details
         </Typography>
         <Box className="flex flex-col gap-4">
-          {/* Row 1: employee selection */}
+          {/* Row 1: leave type and employee */}
           <Box
             className="grid gap-4"
-            sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" } }}
+            sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "0.75fr 1fr 1fr 1.25fr" } }}
           >
             <SearchSelect
               label="Branch"
@@ -473,13 +490,21 @@ function CreateLeaveRequestContent() {
               disabled={isView || mode === "edit"}
               required
             />
+            <LeaveTypeSelect
+              options={leaveTypeOptions}
+              value={values.leave_type_id ? String(values.leave_type_id) : ""}
+              onChange={(leaveTypeId) => updateField("leave_type_id", Number(leaveTypeId))}
+              onPicked={mode === "create" ? goToNextEmptyField : goToNextField}
+              disabled={isView || !canEdit}
+              required
+            />
             <EmployeeCodeSelect
               employees={employees}
               value={values.eb_no}
               onType={updateEbNo}
               onSelect={(ebNo) => {
                 selectEmployee(ebNo);
-                goToNextField();
+                goToNextEmptyField();
               }}
               onBlur={lookupOnBlur}
               autoFocus={mode === "create"}
@@ -503,37 +528,13 @@ function CreateLeaveRequestContent() {
                   : undefined
               }
             />
-            {employeeInfo.department ? (
-              <TextField
-                label="Department"
-                size="small"
-                value={employeeInfo.department}
-                InputProps={{ readOnly: true }}
-              />
-            ) : null}
-            {employeeInfo.lastWorkingDate ? (
-              <TextField
-                label="Last Working"
-                size="small"
-                value={formatIsoDate(employeeInfo.lastWorkingDate)}
-                InputProps={{ readOnly: true }}
-              />
-            ) : null}
           </Box>
 
-          {/* Row 2: leave type, dates and day counts */}
+          {/* Row 2: period, dates and day counts */}
           <Box
             className="grid gap-4"
             sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(5, 1fr)" } }}
           >
-            <LeaveTypeSelect
-              options={leaveTypeOptions}
-              value={values.leave_type_id ? String(values.leave_type_id) : ""}
-              onChange={(leaveTypeId) => updateField("leave_type_id", Number(leaveTypeId))}
-              onPicked={goToNextField}
-              disabled={isView || !canEdit}
-              required
-            />
             <PeriodSelect
               periods={periodOptions}
               value={periodUsed ? values.pay_period_id : 0}
@@ -662,15 +663,53 @@ function CreateLeaveRequestContent() {
             fullWidth
             required
           />
+
+          {/* The chosen employee, for information, and the save button at the right */}
+          {employeeInfo.department || employeeInfo.lastWorkingDate || canEdit ? (
+            <Box
+              className="grid gap-4"
+              sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" } }}
+            >
+              {employeeInfo.department ? (
+                <TextField
+                  label="Department"
+                  size="small"
+                  value={employeeInfo.department}
+                  InputProps={{ readOnly: true }}
+                  inputProps={{ tabIndex: -1 }}
+                />
+              ) : null}
+              {employeeInfo.lastWorkingDate ? (
+                <TextField
+                  label="Last Working"
+                  size="small"
+                  value={formatIsoDate(employeeInfo.lastWorkingDate)}
+                  InputProps={{ readOnly: true }}
+                  inputProps={{ tabIndex: -1 }}
+                />
+              ) : null}
+              {canEdit ? (
+                <Box sx={{ gridColumn: { sm: 2, md: 4 }, justifySelf: "end" }}>
+                  <Button onClick={handleSave} disabled={saving || !requiredFilled}>
+                    {saving ? "Saving..." : mode === "create" ? "Create" : "Update"}
+                  </Button>
+                </Box>
+              ) : null}
+            </Box>
+          ) : null}
         </Box>
       </Paper>
 
-      {balanceYears ? <LeaveYearGrid years={balanceYears} /> : null}
-
-      <LeaveBalancePanel
-        ledger={ledger}
-        selectedLeaveTypeId={values.leave_type_id}
-      />
+      <Box
+        className="grid items-start gap-2"
+        sx={{ gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" } }}
+      >
+        {balanceYears ? <LeaveYearGrid years={balanceYears} /> : null}
+        <LeaveBalancePanel
+          ledger={ledger}
+          selectedLeaveTypeId={values.leave_type_id}
+        />
+      </Box>
 
       <Snackbar
         open={snackbar.open}

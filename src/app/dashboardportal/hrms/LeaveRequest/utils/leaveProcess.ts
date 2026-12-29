@@ -63,6 +63,9 @@ export const leaveCancelColumns: GridColDef<LeaveProcessRow>[] = [
   },
 ];
 
+/** Low enough for the whole grid to fit on the screen, so its header stays in view. */
+export const LEAVE_GRID_HEIGHT = "max(240px, min(600px, calc(100vh - 180px)))";
+
 export const leaveProcessColumns: GridColDef<LeaveProcessRow>[] = [
   ...leaveColumns,
   {

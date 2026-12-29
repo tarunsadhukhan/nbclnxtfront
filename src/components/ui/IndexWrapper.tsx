@@ -352,7 +352,9 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
         filterBar={classicFilterBar}
         statusRight={subtitle}
       >
-        <Box sx={{ flex: 1, minHeight: 320, display: "flex", flexDirection: "column" }}>
+        {/* Low minimum: a grid higher than the window's client area makes that area scroll,
+            and the grid's header scrolls away with it. */}
+        <Box sx={{ flex: 1, minHeight: 120, display: "flex", flexDirection: "column" }}>
           <DataGrid
             rows={rows}
             columns={columns}

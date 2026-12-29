@@ -16,8 +16,8 @@ import { gridTableSx } from "../utils/gridTableSx";
 /** Paid leave balance per leave year and the days this leave takes from each. */
 export default function LeaveYearGrid({ years }: { years: LeaveYearBalance[] }) {
   return (
-    <Paper className="p-4">
-      <Typography variant="subtitle1" className="mb-3 font-semibold">
+    <Paper className="px-4 py-2">
+      <Typography variant="subtitle1" className="mb-1 font-semibold">
         Paid Leave Balance
       </Typography>
       {years.length ? (
