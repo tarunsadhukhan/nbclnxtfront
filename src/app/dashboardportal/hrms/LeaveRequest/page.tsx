@@ -17,11 +17,17 @@ import IndexWrapper from "@/components/ui/IndexWrapper";
 import { useSelectedCompanyCoId } from "@/hooks/use-selected-company-coid";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import {
+  fetchLeaveListPeriods,
   fetchLeaveRequestList,
   fetchLeaveTypeOptions,
 } from "@/utils/hrmsService";
 import LeaveAvailableGrid from "./_components/LeaveAvailableGrid";
+import LeaveCancellation from "./_components/LeaveCancellation";
+import LeaveProcess from "./_components/LeaveProcess";
+import LeaveTypeSelect from "./_components/LeaveTypeSelect";
+import PeriodSelect from "./_components/PeriodSelect";
 import {
+  LeavePeriod,
   LeaveRequestListRow,
   LeaveTypeOption,
   STATUS_COLOR,
@@ -74,7 +80,11 @@ export default function LeaveRequestPage() {
   const [leaveTypeId, setLeaveTypeId] = useState<string>("");
   const [ebNo, setEbNo] = useState<string>("");
   const [statusId, setStatusId] = useState<string>("");
-  const [tab, setTab] = useState<"requests" | "available">("requests");
+  const [periods, setPeriods] = useState<LeavePeriod[]>([]);
+  const [payPeriodId, setPayPeriodId] = useState(0);
+  const [tab, setTab] = useState<
+    "requests" | "available" | "cancellation" | "process"
+  >("requests");
   const [branchId, setBranchId] = useState<string>("");
   const [leaveTypeOptions, setLeaveTypeOptions] = useState<LeaveTypeOption[]>(
     [],
@@ -106,12 +116,39 @@ export default function LeaveRequestPage() {
     };
   }, [coId]);
 
-  // Default the branch filter to the first sidebar-selected branch.
+  // The first sidebar-selected branch, unless another selected one is chosen here.
   useEffect(() => {
-    if (!branchId && selectedBranches.length > 0) {
-      setBranchId(String(selectedBranches[0]));
+    if (!selectedBranches.map(String).includes(branchId)) {
+      setBranchId(selectedBranches.length ? String(selectedBranches[0]) : "");
     }
   }, [branchId, selectedBranches]);
+
+  // The periods belong to the branch, so the filter starts again with another one.
+  useEffect(() => {
+    setPeriods([]);
+    setPayPeriodId(0);
+    if (!branchId) return;
+    let active = true;
+    (async () => {
+      const { data, error } = await fetchLeaveListPeriods(branchId);
+      if (!active) return;
+      if (error || !data) {
+        setSnackbar({
+          open: true,
+          message: error || "Failed to load the periods",
+          severity: "error",
+        });
+        return;
+      }
+      setPeriods(data.data ?? []);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [branchId]);
+
+  const branchName =
+    branchOptions.find((b) => String(b.branch_id) === branchId)?.branch_name ?? "";
 
   const fetchData = useCallback(async () => {
     if (!branchId) return;
@@ -124,6 +161,7 @@ export default function LeaveRequestPage() {
         leave_type_id: leaveTypeId || undefined,
         eb_no: ebNo || undefined,
         status_id: statusId || undefined,
+        pay_period_id: payPeriodId || undefined,
       });
       if (error || !data) {
         throw new Error(error || "Failed to fetch leave requests");
@@ -153,6 +191,7 @@ export default function LeaveRequestPage() {
     leaveTypeId,
     ebNo,
     statusId,
+    payPeriodId,
   ]);
 
   useEffect(() => {
@@ -161,38 +200,41 @@ export default function LeaveRequestPage() {
 
   const columns = useMemo<GridColDef<LeaveRequestListRow>[]>(
     () => [
+      // Same order and names as the entry screen.
+      { field: "eb_no", headerName: "Employee Code", flex: 0.8 },
       { field: "worker_name", headerName: "Worker Name", flex: 1.2 },
-      { field: "eb_no", headerName: "EB No", flex: 0.7 },
+      { field: "leave_type", headerName: "Leave Type", flex: 0.8 },
+      { field: "period_name", headerName: "Period", flex: 0.7 },
       {
         field: "leave_from_date",
         headerName: "From Date",
-        flex: 0.8,
+        flex: 0.7,
         renderCell: (params) => formatDDMMYYYY(params.value),
-      },
-      {
-        field: "leave_to_date",
-        headerName: "To Date",
-        flex: 0.8,
-        renderCell: (params) => formatDDMMYYYY(params.value),
-      },
-      { field: "leave_type", headerName: "Leave Type", flex: 0.9 },
-      {
-        field: "non_working_days",
-        headerName: "Non Working Days",
-        flex: 0.8,
-        type: "number",
-        headerAlign: "left",
-        align: "left",
       },
       {
         field: "leave_days",
-        headerName: "No of Leave Days",
-        flex: 0.8,
+        headerName: "No of Days Leave",
+        flex: 0.9,
         type: "number",
         headerAlign: "left",
         align: "left",
         sortable: false,
         valueGetter: (_value, row) => computeLeaveDays(row),
+      },
+      { field: "day_off", headerName: "D/Off", flex: 0.5 },
+      {
+        field: "non_working_days",
+        headerName: "Non Working Days",
+        flex: 0.9,
+        type: "number",
+        headerAlign: "left",
+        align: "left",
+      },
+      {
+        field: "leave_to_date",
+        headerName: "To Date",
+        flex: 0.7,
+        renderCell: (params) => formatDDMMYYYY(params.value),
       },
       {
         field: "status",
@@ -239,7 +281,7 @@ export default function LeaveRequestPage() {
   );
 
   const isRowEditable = useCallback(
-    (row: LeaveRequestListRow) => row.status !== 3 && row.status !== 4,
+    (row: LeaveRequestListRow) => ![3, 4, 6].includes(row.status),
     [],
   );
 
@@ -248,9 +290,17 @@ export default function LeaveRequestPage() {
       <Tabs value={tab} onChange={(_e, value) => setTab(value)} sx={{ px: 2 }}>
         <Tab value="requests" label="Leave Requests" />
         <Tab value="available" label="Leave Available" />
+        <Tab value="cancellation" label="Leave Cancellation" />
+        <Tab value="process" label="Leave Process" />
       </Tabs>
-      {tab === "available" ? (
+      {tab !== "requests" && !branchId ? (
+        <Alert severity="info">Select a branch in the sidebar.</Alert>
+      ) : tab === "available" ? (
         <LeaveAvailableGrid branchId={branchId} />
+      ) : tab === "cancellation" ? (
+        <LeaveCancellation branchId={branchId} branchName={branchName} />
+      ) : tab === "process" ? (
+        <LeaveProcess branchId={branchId} branchName={branchName} />
       ) : (
       <IndexWrapper<LeaveRequestListRow>
         title="Leave Requests"
@@ -288,24 +338,27 @@ export default function LeaveRequestPage() {
                 ))}
               </TextField>
             ) : null}
-            <TextField
-              select
-              size="small"
-              label="Leave Type"
+            <LeaveTypeSelect
+              placeholder="All"
+              sx={{ minWidth: 200 }}
+              options={leaveTypeOptions}
               value={leaveTypeId}
-              onChange={(e) => setLeaveTypeId(e.target.value)}
-              sx={{ minWidth: 160 }}
-            >
-              <MenuItem value="">All</MenuItem>
-              {leaveTypeOptions.map((opt) => (
-                <MenuItem
-                  key={opt.leave_type_id}
-                  value={String(opt.leave_type_id)}
-                >
-                  {opt.leave_type_description || opt.leave_type_code}
-                </MenuItem>
-              ))}
-            </TextField>
+              onChange={(value) => {
+                setLeaveTypeId(value);
+                setPaginationModel((prev) => ({ ...prev, page: 0 }));
+              }}
+            />
+            {periods.length ? (
+              <PeriodSelect
+                periods={periods}
+                value={payPeriodId}
+                onChange={(value) => {
+                  setPayPeriodId(value);
+                  setPaginationModel((prev) => ({ ...prev, page: 0 }));
+                }}
+                sx={{ minWidth: 160 }}
+              />
+            ) : null}
             <TextField
               size="small"
               label="Employee Code"

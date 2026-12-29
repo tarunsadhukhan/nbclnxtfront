@@ -4,6 +4,15 @@
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import axios from "axios";
+import type {
+  LeaveEmployee,
+  LeavePeriod,
+  LeaveProcessRow,
+} from "@/app/dashboardportal/hrms/LeaveRequest/types/leaveRequestTypes";
+import type {
+  LeaveCancelPayload,
+  LeaveProcessPayload,
+} from "@/app/dashboardportal/hrms/LeaveRequest/utils/leaveProcess";
 
 // ─── Employee ──────────────────────────────────────────────────────
 
@@ -630,6 +639,7 @@ export const fetchLeaveRequestList = async (
     leave_type_id?: number | string;
     eb_no?: string;
     status_id?: number | string;
+    pay_period_id?: number;
   },
 ) => {
   const qs = new URLSearchParams({ branch_id: String(branchId) });
@@ -639,6 +649,7 @@ export const fetchLeaveRequestList = async (
   if (params?.leave_type_id) qs.set("leave_type_id", String(params.leave_type_id));
   if (params?.eb_no) qs.set("eb_no", params.eb_no);
   if (params?.status_id) qs.set("status_id", String(params.status_id));
+  if (params?.pay_period_id) qs.set("pay_period_id", String(params.pay_period_id));
   return fetchWithCookie(
     `${apiRoutesPortalMasters.LEAVE_REQUEST_TABLE}?${qs.toString()}`,
     "GET",
@@ -659,6 +670,8 @@ export const createLeaveRequest = async (payload: {
   leave_from_date: string;
   leave_to_date: string;
   non_working_days: number;
+  day_off?: string;
+  continue_leave?: boolean;
   leave_purpose: string;
 }) =>
   fetchWithCookie(apiRoutesPortalMasters.LEAVE_REQUEST_CREATE, "POST", payload);
@@ -673,6 +686,8 @@ export const updateLeaveRequest = async (
     leave_from_date: string;
     leave_to_date: string;
     non_working_days: number;
+    day_off?: string;
+    continue_leave?: boolean;
     leave_purpose: string;
   },
 ) =>
@@ -706,6 +721,70 @@ export const fetchLeaveAvailableList = async (branchId: string | number) =>
   fetchWithCookie(
     `${apiRoutesPortalMasters.LEAVE_AVAILABLE_LIST}?branch_id=${branchId}`,
     "GET",
+  );
+
+/** Working employees of the branch, for the Employee Code of the leave entry. */
+export const fetchLeaveEmployees = async (branchId: string | number) =>
+  fetchWithCookie<{ data: LeaveEmployee[] }>(
+    `${apiRoutesPortalMasters.LEAVE_EMPLOYEES}?branch_id=${branchId}`,
+    "GET",
+  );
+
+export const fetchLeavePeriods = async (branchId: string | number) =>
+  fetchWithCookie<{ data: LeavePeriod[] }>(
+    `${apiRoutesPortalMasters.LEAVE_PERIODS}?branch_id=${branchId}`,
+    "GET",
+  );
+
+/** Fortnights up to the second after today's, to filter the leave list. */
+export const fetchLeaveListPeriods = async (branchId: string | number) =>
+  fetchWithCookie<{ data: LeavePeriod[] }>(
+    `${apiRoutesPortalMasters.LEAVE_LIST_PERIODS}?branch_id=${branchId}`,
+    "GET",
+  );
+
+const leaveListUrl = (
+  url: string,
+  branchId: string,
+  filters: Record<string, string>,
+) => {
+  const qs = new URLSearchParams({ branch_id: branchId });
+  for (const [key, value] of Object.entries(filters)) {
+    if (value.trim()) qs.set(key, value.trim());
+  }
+  return `${url}?${qs.toString()}`;
+};
+
+export const fetchLeaveCancelList = async (
+  branchId: string,
+  filters: { from_date: string; to_date: string; eb_no: string },
+) =>
+  fetchWithCookie<{ data: LeaveProcessRow[] }>(
+    leaveListUrl(apiRoutesPortalMasters.LEAVE_CANCEL_LIST, branchId, filters),
+    "GET",
+  );
+
+export const cancelLeaves = async (payload: LeaveCancelPayload) =>
+  fetchWithCookie<{ message: string; count: number }>(
+    apiRoutesPortalMasters.LEAVE_CANCEL,
+    "PUT",
+    payload,
+  );
+
+export const fetchLeaveProcessList = async (
+  branchId: string,
+  filters: { from_date: string; to_date: string; fn_end_date: string },
+) =>
+  fetchWithCookie<{ data: LeaveProcessRow[]; periods: LeavePeriod[] }>(
+    leaveListUrl(apiRoutesPortalMasters.LEAVE_PROCESS_LIST, branchId, filters),
+    "GET",
+  );
+
+export const processLeaves = async (payload: LeaveProcessPayload) =>
+  fetchWithCookie<{ message: string; count: number }>(
+    apiRoutesPortalMasters.LEAVE_PROCESS,
+    "POST",
+    payload,
   );
 
 export const fetchLeaveLedgerByEb = async (

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DAYS_OF_WEEK } from "./leaveSpan";
 
 export const leaveRequestFormSchema = z
   .object({
@@ -14,6 +15,10 @@ export const leaveRequestFormSchema = z
       .number()
       .int()
       .min(0, "No Working Days cannot be negative"),
+    /** Weekly day off that is not counted as leave; "" for none. */
+    day_off: z.enum(["", ...DAYS_OF_WEEK]),
+    /** Lets a paid leave run past the end of its period. */
+    continue_leave: z.boolean(),
     leave_purpose: z.string().min(1, "Reason is required"),
   })
   .refine(
