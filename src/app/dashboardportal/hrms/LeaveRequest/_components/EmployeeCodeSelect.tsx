@@ -55,7 +55,7 @@ export default function EmployeeCodeSelect({
           sx: { maxHeight: 260, "& .MuiAutocomplete-option": { fontSize: 13, minHeight: 28, py: 0.25 } },
         },
       }}
-      renderInput={(params) => <TextField {...params} label="Employee Code" autoFocus={autoFocus} />}
+      renderInput={(params) => <TextField {...params} label="Employee Code" required autoFocus={autoFocus} />}
     />
   );
 }

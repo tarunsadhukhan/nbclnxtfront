@@ -352,6 +352,23 @@ export function useLeaveRequestForm(params: {
     setError(null);
   }, [defaultBranchId, clearLedger]);
 
+  // Blank form for the next leave, of the same branch, leave type and period.
+  const startNext = useCallback(() => {
+    lookupRef.current += 1;
+    lookingUpRef.current = "";
+    setValues((prev) => ({
+      ...blankValues,
+      branch_id: prev.branch_id,
+      leave_type_id: prev.leave_type_id,
+      pay_period_id: prev.pay_period_id,
+    }));
+    setWorkerName("");
+    setWorkerInvalid(false);
+    setEmpStatus(null);
+    clearLedger();
+    setError(null);
+  }, [clearLedger]);
+
   // Apply the sidebar's default branch once it becomes available (create mode).
   useEffect(() => {
     if (mode !== "create" || !defaultBranchId) return;
@@ -386,6 +403,7 @@ export function useLeaveRequestForm(params: {
     setError,
     lookupWorker,
     lookupOnBlur,
+    startNext,
     reset,
   };
 }

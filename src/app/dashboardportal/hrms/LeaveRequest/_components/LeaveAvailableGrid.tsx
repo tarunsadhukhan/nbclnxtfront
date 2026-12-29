@@ -5,6 +5,7 @@ import { Alert, Box, Paper, TextField, Typography } from "@mui/material";
 import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import { fetchLeaveAvailableList } from "@/utils/hrmsService";
 import type { LeaveAvailableRow } from "../types/leaveRequestTypes";
+import { LEAVE_GRID_HEIGHT } from "../utils/leaveProcess";
 
 /** Employees of the branch with paid leave left, days per leave year and total. */
 export default function LeaveAvailableGrid({ branchId }: { branchId: string }) {
@@ -75,7 +76,7 @@ export default function LeaveAvailableGrid({ branchId }: { branchId: string }) {
           days available
         </Typography>
       </Box>
-      <div style={{ height: 600 }}>
+      <div style={{ height: LEAVE_GRID_HEIGHT }}>
         <DataGrid
           rows={shown}
           columns={columns}

@@ -6,6 +6,7 @@ import {
   type GridColDef,
   type GridRowSelectionModel,
 } from "@mui/x-data-grid";
+import { LEAVE_GRID_HEIGHT } from "../utils/leaveProcess";
 import type { LeaveProcessRow } from "../types/leaveRequestTypes";
 
 interface LeaveTickGridProps {
@@ -26,7 +27,7 @@ export default function LeaveTickGrid({ rows, columns, ticked, onTick, loading }
   // keepNonExistentRowsSelected: otherwise the grid drops the old ticks after a
   // reload and reports that as a change, which would undo the new ticks.
   return (
-    <div style={{ height: 600 }}>
+    <div style={{ height: LEAVE_GRID_HEIGHT }}>
       <DataGrid
         rows={rows}
         columns={columns}
