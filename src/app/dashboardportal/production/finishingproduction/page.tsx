@@ -2,11 +2,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Snackbar } from "@mui/material";
 import { GridColDef, GridPaginationModel } from "@mui/x-data-grid";
-import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import IndexWrapper from "@/components/ui/IndexWrapper";
+import {
+  ListFilterBar, ListFilterDialog, useListFilter, type ListFilterField,
+} from "@/components/ui/ListFilter";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import CreateFinishingProductionPage from "./CreateFinishingProductionPage";
+import { ALL_ROWS, DATE_FIELDS, fetchProductionList, useFilterOptions } from "../_shared/productionList";
 import type { FinishingProdRow } from "./types";
 
 /**
@@ -37,26 +40,44 @@ export default function FinishingProductionPage() {
     severity: "success" | "error";
   }>({ open: false, message: "", severity: "success" });
 
+  const toFirstPage = useCallback(() => setPaginationModel((prev) => ({ ...prev, page: 0 })), []);
+  const filter = useListFilter(toFirstPage);
+  const options = useFilterOptions(
+    apiRoutesPortalMasters.FINISHING_PROD_SETUP, coId, branchId, filter.isOpen,
+  );
+  const filterFields = useMemo<ListFilterField[]>(
+    () => [
+      ...DATE_FIELDS,
+      { key: "emp_code", label: "ECODE", type: "text" },
+      { key: "emp_name", label: "Name", type: "text" },
+      { key: "shift", label: "Shift", type: "select", options: options.shifts },
+      { key: "machine_id", label: "Machine", type: "select", options: options.machines },
+      { key: "quality_id", label: "Quality", type: "select", options: options.qualities },
+      { key: "wk_hrs", label: "Wk Hrs", type: "number" },
+      { key: "prod_qty", label: "Prod", type: "number" },
+    ],
+    [options],
+  );
+
+  const query = useMemo(
+    () => ({ coId, branchId, search: searchQuery, filters: filter.values }),
+    [coId, branchId, searchQuery, filter.values],
+  );
+  const fetchAllRows = useCallback(
+    async () =>
+      (await fetchProductionList<FinishingProdRow>(apiRoutesPortalMasters.FINISHING_PROD_TABLE, query, 1, ALL_ROWS)).rows,
+    [query],
+  );
+
   const fetchEntries = useCallback(async () => {
-    if (coId == null) return;
+    if (query.coId == null) return;
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        co_id: String(coId),
-        page: String((paginationModel.page ?? 0) + 1),
-        limit: String(paginationModel.pageSize ?? 10),
-      });
-      if (branchId != null) params.append("branch_id", String(branchId));
-      if (searchQuery) params.append("search", searchQuery);
-
-      const { data, error } = await fetchWithCookie<{
-        data: FinishingProdRow[];
-        total: number;
-      }>(`${apiRoutesPortalMasters.FINISHING_PROD_TABLE}?${params}`, "GET");
-      if (error || !data) throw new Error(error || "Failed to fetch finishing production");
-
-      setRows((data.data || []).map((r) => ({ ...r, id: r.finishing_prod_id })));
-      setTotalRows(data.total || 0);
+      const data = await fetchProductionList<FinishingProdRow>(
+        apiRoutesPortalMasters.FINISHING_PROD_TABLE, query, paginationModel.page + 1, paginationModel.pageSize,
+      );
+      setRows(data.rows.map((r) => ({ ...r, id: r.finishing_prod_id })));
+      setTotalRows(data.total);
     } catch (err: unknown) {
       setSnackbar({
         open: true,
@@ -66,7 +87,7 @@ export default function FinishingProductionPage() {
     } finally {
       setLoading(false);
     }
-  }, [coId, branchId, paginationModel.page, paginationModel.pageSize, searchQuery]);
+  }, [query, paginationModel.page, paginationModel.pageSize]);
 
   useEffect(() => {
     void fetchEntries();
@@ -133,14 +154,19 @@ export default function FinishingProductionPage() {
         value: searchQuery,
         onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
           setSearchQuery(e.target.value);
-          setPaginationModel((prev) => ({ ...prev, page: 0 }));
+          toFirstPage();
         },
         placeholder: "Search by ECODE, name, machine or quality",
         debounceDelayMs: 500,
       }}
       createAction={{ label: "Create Entry", onClick: handleCreate }}
       onEdit={handleEdit}
+      onFilterClick={filter.open}
+      disableColumnFilter
+      fetchAllRows={fetchAllRows}
+      toolbarContent={<ListFilterBar filter={filter} />}
     >
+      <ListFilterDialog filter={filter} title="Filter Finishing Production" fields={filterFields} />
       <CreateFinishingProductionPage
         open={dialogOpen}
         onClose={handleDialogClose}

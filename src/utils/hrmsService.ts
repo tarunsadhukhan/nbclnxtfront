@@ -639,7 +639,13 @@ export const fetchLeaveRequestList = async (
     leave_type_id?: number | string;
     eb_no?: string;
     status_id?: number | string;
-    pay_period_id?: number;
+    pay_period_id?: number | string;
+    /** Leaves with at least one day inside from_date - to_date. */
+    from_date?: string;
+    to_date?: string;
+    worker_name?: string;
+    day_off?: string;
+    non_working_days?: string;
   },
 ) => {
   const qs = new URLSearchParams({ branch_id: String(branchId) });
@@ -650,6 +656,10 @@ export const fetchLeaveRequestList = async (
   if (params?.eb_no) qs.set("eb_no", params.eb_no);
   if (params?.status_id) qs.set("status_id", String(params.status_id));
   if (params?.pay_period_id) qs.set("pay_period_id", String(params.pay_period_id));
+  for (const key of ["from_date", "to_date", "worker_name", "day_off", "non_working_days"] as const) {
+    const value = params?.[key];
+    if (value) qs.set(key, value);
+  }
   return fetchWithCookie(
     `${apiRoutesPortalMasters.LEAVE_REQUEST_TABLE}?${qs.toString()}`,
     "GET",

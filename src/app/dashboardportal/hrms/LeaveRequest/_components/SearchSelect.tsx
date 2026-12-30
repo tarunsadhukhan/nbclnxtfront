@@ -9,6 +9,8 @@ export interface SearchSelectFieldProps {
   onPicked?: () => void;
   helperText?: string;
   placeholder?: string;
+  /** Has the focus, with its list open, when the page opens. */
+  autoFocus?: boolean;
   disabled?: boolean;
   required?: boolean;
   sx?: SxProps<Theme>;
@@ -29,7 +31,7 @@ interface SearchSelectProps<T> extends SearchSelectFieldProps {
 /** Dropdown that opens when it gets the focus and is searched by typing. */
 export default function SearchSelect<T>({
   label, options, value, onChange, getKey, getLabel, getSearchText = getLabel, noOptionsText,
-  onPicked, helperText, placeholder, disabled, required, sx,
+  onPicked, helperText, placeholder, autoFocus, disabled, required, sx,
 }: SearchSelectProps<T>) {
   return (
     <Autocomplete
@@ -63,6 +65,7 @@ export default function SearchSelect<T>({
           label={label}
           placeholder={placeholder}
           required={required}
+          autoFocus={autoFocus}
           helperText={helperText}
         />
       )}

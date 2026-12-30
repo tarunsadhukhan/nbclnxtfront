@@ -495,6 +495,7 @@ function CreateLeaveRequestContent() {
               value={values.leave_type_id ? String(values.leave_type_id) : ""}
               onChange={(leaveTypeId) => updateField("leave_type_id", Number(leaveTypeId))}
               onPicked={mode === "create" ? goToNextEmptyField : goToNextField}
+              autoFocus={mode === "create"}
               disabled={isView || !canEdit}
               required
             />
@@ -507,7 +508,6 @@ function CreateLeaveRequestContent() {
                 goToNextEmptyField();
               }}
               onBlur={lookupOnBlur}
-              autoFocus={mode === "create"}
               disabled={isView || mode === "edit"}
             />
             <TextField

@@ -63,6 +63,27 @@ export const leaveCancelColumns: GridColDef<LeaveProcessRow>[] = [
   },
 ];
 
+/** The leaves that match every value of the Leave Process or Cancellation filter; a blank or missing value matches all. */
+export const filterLeaves = (
+  rows: LeaveProcessRow[],
+  filters: Readonly<Record<string, string>>,
+): LeaveProcessRow[] => {
+  const contains = (value: string, wanted?: string) =>
+    !wanted || value.toLowerCase().includes(wanted.toLowerCase());
+  const equals = (value: string | null, wanted?: string) => !wanted || value === wanted;
+  return rows.filter((r) =>
+    (!filters.from_date || r.leave_from_date.slice(0, 10) >= filters.from_date) &&
+    (!filters.to_date || r.leave_to_date.slice(0, 10) <= filters.to_date) &&
+    equals(r.fn_end_date?.slice(0, 10) ?? null, filters.fn_end_date) &&
+    contains(r.eb_no, filters.eb_no) &&
+    contains(r.worker_name, filters.worker_name) &&
+    equals(r.department, filters.department) &&
+    equals(r.period_name, filters.period_name) &&
+    equals(r.processed_period, filters.processed_period) &&
+    equals(r.wages_run ? "Y" : "N", filters.wages_run) &&
+    equals(r.already_paid ? "Y" : "N", filters.already_paid));
+};
+
 /** Low enough for the whole grid to fit on the screen, so its header stays in view. */
 export const LEAVE_GRID_HEIGHT = "max(240px, min(600px, calc(100vh - 180px)))";
 

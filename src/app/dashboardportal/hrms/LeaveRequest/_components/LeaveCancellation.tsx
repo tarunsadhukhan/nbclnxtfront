@@ -1,27 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
-import { Alert, Box, Paper, TextField, Typography } from "@mui/material";
+import React, { useEffect, useMemo, useState } from "react";
+import { Alert, Box, Paper, Typography } from "@mui/material";
 import { Button } from "@/components/ui/button";
+import { ListFilterBar, ListFilterDialog, type ListFilterField } from "@/components/ui/ListFilter";
 import { cancelLeaves, fetchLeaveCancelList } from "@/utils/hrmsService";
+import { toOptions, useLeaveFilter, YES_NO_OPTIONS } from "../hooks/useLeaveFilter";
 import { useLeaveRows } from "../hooks/useLeaveRows";
 import { describeLeaves, leaveCancelColumns, leaveCancelSchema } from "../utils/leaveProcess";
 import LeaveConfirmDialog from "./LeaveConfirmDialog";
 import LeaveTickGrid from "./LeaveTickGrid";
 
-const NO_FILTERS: Readonly<Record<"from_date" | "to_date" | "eb_no", string>> = Object.freeze({ from_date: "", to_date: "", eb_no: "" });
+const NO_FILTERS = Object.freeze({ from_date: "", to_date: "", eb_no: "" });
+const fetchAll = (branchId: string) => fetchLeaveCancelList(branchId, NO_FILTERS);
 
 /** Cancels approved leaves and gives their days back to the balance. */
 export default function LeaveCancellation({ branchId, branchName }: { branchId: string; branchName: string }) {
-  const [filters, setFilters] = useState({ ...NO_FILTERS });
+  const { filter, fetchRows, allRows, fields } = useLeaveFilter(branchId, fetchAll);
   const [confirming, setConfirming] = useState(false);
-  const { rows, ticked, onTick, loading, saving, message, showError, clearMessage, fill, submit } =
+  const { rows, ticked, onTick, loading, saving, message, showError, clearMessage, submit } =
     useLeaveRows({
       branchId,
-      fetchRows: fetchLeaveCancelList,
-      initialFilters: NO_FILTERS,
+      fetchRows,
       tickAll: false,
     });
+
+  useEffect(() => clearMessage(), [filter.values, clearMessage]);
+
+  const filterFields = useMemo<ListFilterField[]>(
+    () => [
+      ...fields,
+      {
+        key: "processed_period", label: "Processed In", type: "select",
+        options: toOptions(allRows.map((r) => r.processed_period)),
+      },
+      { key: "wages_run", label: "Wages Run", type: "select", options: YES_NO_OPTIONS },
+    ],
+    [fields, allRows],
+  );
 
   const paid = ticked.filter((r) => r.wages_run);
   const paidPeriods = [...new Set(paid.map((r) => r.processed_period ?? r.period_name))].join(", ");
@@ -40,32 +56,7 @@ export default function LeaveCancellation({ branchId, branchName }: { branchId: 
     <Paper className="p-4">
       <Typography variant="h5">Leave Cancellation - {branchName}</Typography>
       <Box className="flex flex-wrap items-center gap-3 py-3">
-        <TextField
-          size="small"
-          type="date"
-          label="Leave Start Date"
-          value={filters.from_date}
-          onChange={(e) => setFilters({ ...filters, from_date: e.target.value })}
-          InputLabelProps={{ shrink: true }}
-        />
-        <TextField
-          size="small"
-          type="date"
-          label="Leave End Date"
-          value={filters.to_date}
-          onChange={(e) => setFilters({ ...filters, to_date: e.target.value })}
-          InputLabelProps={{ shrink: true }}
-        />
-        <TextField
-          size="small"
-          label="EB No"
-          value={filters.eb_no}
-          onChange={(e) => setFilters({ ...filters, eb_no: e.target.value.toUpperCase() })}
-          sx={{ width: 140 }}
-        />
-        <Button variant="outline" onClick={() => fill(filters)}>
-          Fill
-        </Button>
+        <ListFilterBar filter={filter} />
         <Button
           variant="destructive"
           className="ml-auto"
@@ -87,6 +78,7 @@ export default function LeaveCancellation({ branchId, branchName }: { branchId: 
         onTick={onTick}
         loading={loading}
       />
+      <ListFilterDialog filter={filter} title="Filter Leave Cancellation" fields={filterFields} />
       <LeaveConfirmDialog
         open={confirming}
         title="Cancel leave"

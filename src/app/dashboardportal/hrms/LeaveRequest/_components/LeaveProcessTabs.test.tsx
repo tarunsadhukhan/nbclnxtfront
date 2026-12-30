@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { GridRowSelectionModel } from "@mui/x-data-grid";
 import type { LeaveProcessRow } from "../types/leaveRequestTypes";
+import { filterLeaves } from "../utils/leaveProcess";
 import LeaveCancellation from "./LeaveCancellation";
 import LeaveProcess from "./LeaveProcess";
 
@@ -82,6 +83,54 @@ it("processes the ticked leaves in the chosen period, and not without one", asyn
   await waitFor(() => expect(api.fetchLeaveProcessList).toHaveBeenCalledTimes(2));
 });
 
+// The popup is slow to draw on a loaded machine.
+it("processes only the leaves the filter shows", { timeout: 15000 }, async () => {
+  api.fetchLeaveProcessList.mockResolvedValue({
+    data: {
+      data: [row(1, { worker_name: "ARUN DAS" }), row(2, { worker_name: "ARUN ROY", department: "SPINNING" }),
+        row(3, { worker_name: "BIMAL DAS" })],
+      periods,
+    },
+    error: null,
+  });
+  render(<LeaveProcess branchId="87" branchName="MILL" />);
+  await screen.findByRole("button", { name: "Process (3)" });
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: /Period/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "DEC/26/01" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  fireEvent.change(await screen.findByLabelText("Worker Name"), { target: { value: "arun" } });
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Department" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["D", "SPINNING"]);
+  fireEvent.click(screen.getByRole("option", { name: "SPINNING" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Process (1)", hidden: true }));
+  expect(screen.queryByLabelText("EB1")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, process" }));
+  await waitFor(() => expect(api.processLeaves).toHaveBeenCalledWith(
+    { branch_id: 87, pay_period_id: 161, leave_transaction_ids: [2] }));
+  expect(await screen.findByText("2 leaves processed")).toBeTruthy();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Clear Filters", hidden: true }));
+  expect(await screen.findByRole("button", { name: "Process (3)", hidden: true })).toBeTruthy();
+});
+
+it("filters leaves by dates, code, period and already paid", () => {
+  const rows = [
+    row(1), row(2, { leave_from_date: "2026-11-28T00:00:00", leave_to_date: "2026-12-02" }),
+    row(3, { fn_end_date: "2026-11-30T00:00:00", period_name: "NOV/26/02", already_paid: true }),
+  ];
+  const ids = (filters: Record<string, string>) => filterLeaves(rows, filters).map((r) => r.id);
+  expect(ids({})).toEqual([1, 2, 3]);
+  expect(ids({ from_date: "2026-12-01" })).toEqual([1, 3]);
+  expect(ids({ to_date: "2026-12-02" })).toEqual([2]);
+  expect(ids({ eb_no: "eb2" })).toEqual([2]);
+  expect(ids({ fn_end_date: "2026-11-30" })).toEqual([3]);
+  expect(ids({ period_name: "DEC/26/01" })).toEqual([1, 2]);
+  expect(ids({ already_paid: "N" })).toEqual([1, 2]);
+});
+
 it("cancels only the ticked leaves, after confirming", async () => {
   render(<LeaveCancellation branchId="87" branchName="MILL" />);
   await screen.findByLabelText("EB2");
@@ -96,6 +145,26 @@ it("cancels only the ticked leaves, after confirming", async () => {
   expect(api.cancelLeaves).toHaveBeenCalledWith({ branch_id: 87, leave_transaction_ids: [2] });
   await screen.findByLabelText("EB2");
   expect(isTicked(2)).toBe(false);
+});
+
+it("lists only the leaves the cancellation filter matches, and drops the ticks", { timeout: 15000 }, async () => {
+  render(<LeaveCancellation branchId="87" branchName="MILL" />);
+  await screen.findByLabelText("EB1");
+  tick(1);
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  fireEvent.mouseDown(await screen.findByRole("combobox", { name: "Processed In" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["DEC/26/01"]);
+  fireEvent.click(screen.getByRole("option", { name: "DEC/26/01" }));
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Wages Run" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Yes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+  await waitFor(() => expect(screen.queryByLabelText("EB1")).toBeNull());
+  expect(await screen.findByLabelText("EB2")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Cancel Leave (0)", hidden: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear Filters", hidden: true }));
+  expect(await screen.findByLabelText("EB1")).toBeTruthy();
+  expect(isTicked(1) || isTicked(2)).toBe(false);
 });
 
 it("shows the reason of the backend and keeps the ticks", async () => {
