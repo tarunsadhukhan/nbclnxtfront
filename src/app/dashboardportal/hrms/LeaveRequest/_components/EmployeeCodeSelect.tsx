@@ -13,8 +13,6 @@ interface EmployeeCodeSelectProps {
   /** An employee is chosen from the list, or a code is entered with Enter. */
   onSelect: (code: string) => void;
   onBlur: () => void;
-  /** Has the focus, with its list open, when the page opens. */
-  autoFocus?: boolean;
   disabled?: boolean;
 }
 
@@ -27,7 +25,7 @@ const filterOptions = createFilterOptions<LeaveEmployee>({
 
 /** Employee code, typed in full or found by part of the code or name. */
 export default function EmployeeCodeSelect({
-  employees, value, onType, onSelect, onBlur, autoFocus, disabled,
+  employees, value, onType, onSelect, onBlur, disabled,
 }: EmployeeCodeSelectProps) {
   return (
     <Autocomplete<LeaveEmployee, false, false, true>
@@ -55,7 +53,7 @@ export default function EmployeeCodeSelect({
           sx: { maxHeight: 260, "& .MuiAutocomplete-option": { fontSize: 13, minHeight: 28, py: 0.25 } },
         },
       }}
-      renderInput={(params) => <TextField {...params} label="Employee Code" required autoFocus={autoFocus} />}
+      renderInput={(params) => <TextField {...params} label="Employee Code" required />}
     />
   );
 }

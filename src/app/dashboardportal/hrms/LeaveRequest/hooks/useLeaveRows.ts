@@ -16,16 +16,15 @@ interface LeaveRowsResponse {
 
 /**
  * Leaves of a branch with their ticks, and the action run on them. `fetchRows`
- * must be stable. Loads on opening, on `fill` and after a successful `submit`.
+ * must be stable. Loads on opening, with another `fetchRows` and after a successful `submit`.
  */
-export function useLeaveRows<F extends object>(params: {
+export function useLeaveRows(params: {
   branchId: string;
-  fetchRows: (branchId: string, filters: F) => Promise<ApiResult<LeaveRowsResponse>>;
-  initialFilters: F;
+  fetchRows: (branchId: string) => Promise<ApiResult<LeaveRowsResponse>>;
   tickAll: boolean;
 }) {
-  const { branchId, fetchRows, initialFilters, tickAll } = params;
-  const [applied, setApplied] = useState(initialFilters);
+  const { branchId, fetchRows, tickAll } = params;
+  const [reloads, setReloads] = useState(0);
   const [rows, setRows] = useState<LeaveProcessRow[]>([]);
   const [periods, setPeriods] = useState<LeavePeriod[]>([]);
   const [tickedIds, setTickedIds] = useState<ReadonlySet<number>>(new Set());
@@ -39,7 +38,7 @@ export function useLeaveRows<F extends object>(params: {
     setLoading(true);
     setRows([]);
     (async () => {
-      const { data, error } = await fetchRows(branchId, applied);
+      const { data, error } = await fetchRows(branchId);
       if (!active) return;
       const loaded = data?.data ?? [];
       if (error || !data) {
@@ -53,7 +52,7 @@ export function useLeaveRows<F extends object>(params: {
     return () => {
       active = false;
     };
-  }, [branchId, applied, fetchRows, tickAll]);
+  }, [branchId, reloads, fetchRows, tickAll]);
 
   const ticked = useMemo(() => rows.filter((r) => tickedIds.has(r.id)), [rows, tickedIds]);
 
@@ -69,11 +68,6 @@ export function useLeaveRows<F extends object>(params: {
     [rows],
   );
 
-  const fill = useCallback((filters: F) => {
-    setMessage(null);
-    setApplied({ ...filters });
-  }, []);
-
   const showError = useCallback((text: string) => setMessage({ text, severity: "error" }), []);
   const clearMessage = useCallback(() => setMessage(null), []);
 
@@ -87,10 +81,10 @@ export function useLeaveRows<F extends object>(params: {
         return;
       }
       setMessage({ text: data?.message || "Saved", severity: "success" });
-      setApplied((prev) => ({ ...prev }));
+      setReloads((n) => n + 1);
     },
     [showError],
   );
 
-  return { rows, periods, ticked, onTick, loading, saving, message, showError, clearMessage, fill, submit };
+  return { rows, periods, ticked, onTick, loading, saving, message, showError, clearMessage, submit };
 }

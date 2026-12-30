@@ -2,9 +2,12 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { Snackbar, Alert } from "@mui/material";
 import { GridColDef, GridPaginationModel } from "@mui/x-data-grid";
-import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import IndexWrapper from "@/components/ui/IndexWrapper";
+import {
+	ListFilterBar, ListFilterDialog, useListFilter, type ListFilterField, type ListFilterValues,
+} from "@/components/ui/ListFilter";
+import { ALL_ROWS, fetchProductionList } from "../_shared/productionList";
 import CreateQualityPage from "./CreateQualityPage";
 
 type QualityRow = {
@@ -25,6 +28,36 @@ const STATUS_OPEN = 1;
 // Legacy imported rows have no status yet — treat as Open
 const isOpen = (row: QualityRow) => row.status_id === null || row.status_id === STATUS_OPEN;
 
+const STATUS_OPTIONS = Object.freeze([
+	{ label: "Open", value: "1" },
+	{ label: "Approved", value: "3" },
+	{ label: "Rejected", value: "4" },
+]);
+const ACTIVE_OPTIONS = Object.freeze([
+	{ label: "Yes", value: "1" },
+	{ label: "No", value: "0" },
+]);
+
+const toRow = (r: Record<string, unknown>): QualityRow => ({
+	id: r.quality_id as number,
+	quality_id: r.quality_id as number,
+	dept_name: (r.dept_name as string) ?? "",
+	quality_code: (r.quality_code as string) ?? "",
+	quality_desc: (r.quality_desc as string) ?? "",
+	quality_rate: r.quality_rate == null ? null : Number(r.quality_rate),
+	conv_factor: r.conv_factor == null ? null : Number(r.conv_factor),
+	status_id: r.status_id == null ? null : Number(r.status_id),
+	status_name: (r.status_name as string) ?? "",
+	active_label: r.active === 0 ? "No" : "Yes",
+});
+
+const fetchQualityRows = async (search: string, filters: ListFilterValues, page: number, limit: number) => {
+	const { rows, total } = await fetchProductionList<Record<string, unknown>>(
+		apiRoutesPortalMasters.QUALITY_TABLE, { search, filters }, page, limit,
+	);
+	return { rows: rows.map(toRow), total };
+};
+
 export default function QualityMasterPage() {
 	const [rows, setRows] = useState<QualityRow[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -43,44 +76,61 @@ export default function QualityMasterPage() {
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [selectedId, setSelectedId] = useState<number | undefined>(undefined);
 
+	const toFirstPage = useCallback(() => setPaginationModel((prev) => ({ ...prev, page: 0 })), []);
+	const filter = useListFilter(toFirstPage);
+	const filters = filter.values;
+
+	// The departments that have qualities, read when the Filter popup opens.
+	const [departments, setDepartments] = useState<string[]>([]);
+	useEffect(() => {
+		if (!filter.isOpen) return;
+		let cancelled = false;
+		fetchQualityRows("", {}, 1, ALL_ROWS)
+			.then(({ rows: all }) => {
+				if (!cancelled) setDepartments([...new Set(all.map((r) => r.dept_name).filter(Boolean))].sort());
+			})
+			.catch(() => {
+				if (!cancelled) setSnackbar({ open: true, message: "Failed to load the departments", severity: "error" });
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [filter.isOpen]);
+	const filterFields = useMemo<ListFilterField[]>(
+		() => [
+			{
+				key: "dept_name", label: "Department", type: "select",
+				options: departments.map((d) => ({ label: d, value: d })),
+			},
+			{ key: "quality_code", label: "Quality Code", type: "text" },
+			{ key: "quality_desc", label: "Quality Description", type: "text" },
+			{ key: "conv_factor", label: "Conv. Factor", type: "number" },
+			{ key: "status_id", label: "Status", type: "select", options: STATUS_OPTIONS },
+			{ key: "active", label: "Active", type: "select", options: ACTIVE_OPTIONS },
+		],
+		[departments]
+	);
+
+	const fetchAllRows = useCallback(
+		async () => (await fetchQualityRows(searchQuery, filters, 1, ALL_ROWS)).rows,
+		[searchQuery, filters]
+	);
+
 	const fetchQualities = useCallback(async () => {
 		setLoading(true);
 		try {
-			const queryParams = new URLSearchParams({
-				page: String((paginationModel.page ?? 0) + 1),
-				limit: String(paginationModel.pageSize ?? 10),
-			});
-			if (searchQuery) queryParams.append("search", searchQuery);
-
-			const { data, error } = await fetchWithCookie(
-				`${apiRoutesPortalMasters.QUALITY_TABLE}?${queryParams}`,
-				"GET"
+			const data = await fetchQualityRows(
+				searchQuery, filters, paginationModel.page + 1, paginationModel.pageSize,
 			);
-			if (error || !data) throw new Error(error || "Failed to fetch qualities");
-
-			const mapped: QualityRow[] = (data.data || []).map(
-				(r: Record<string, unknown>) => ({
-					id: r.quality_id as number,
-					quality_id: r.quality_id as number,
-					dept_name: (r.dept_name as string) ?? "",
-					quality_code: (r.quality_code as string) ?? "",
-					quality_desc: (r.quality_desc as string) ?? "",
-					quality_rate: r.quality_rate == null ? null : Number(r.quality_rate),
-					conv_factor: r.conv_factor == null ? null : Number(r.conv_factor),
-					status_id: r.status_id == null ? null : Number(r.status_id),
-					status_name: (r.status_name as string) ?? "",
-					active_label: r.active === 0 ? "No" : "Yes",
-				})
-			);
-			setRows(mapped);
-			setTotalRows(data.total || 0);
+			setRows(data.rows);
+			setTotalRows(data.total);
 		} catch (err: unknown) {
 			const message = err instanceof Error ? err.message : "Error fetching qualities";
 			setSnackbar({ open: true, message, severity: "error" });
 		} finally {
 			setLoading(false);
 		}
-	}, [paginationModel.page, paginationModel.pageSize, searchQuery]);
+	}, [paginationModel.page, paginationModel.pageSize, searchQuery, filters]);
 
 	useEffect(() => {
 		fetchQualities();
@@ -88,7 +138,7 @@ export default function QualityMasterPage() {
 
 	const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		setSearchQuery(e.target.value);
-		setPaginationModel((prev) => ({ ...prev, page: 0 }));
+		toFirstPage();
 	};
 
 	const handleSnackbarClose = () => setSnackbar((prev) => ({ ...prev, open: false }));
@@ -149,7 +199,12 @@ export default function QualityMasterPage() {
 			onEdit={handleEdit}
 			onView={handleEdit}
 			isRowEditable={isOpen}
+			onFilterClick={filter.open}
+			disableColumnFilter
+			fetchAllRows={fetchAllRows}
+			toolbarContent={<ListFilterBar filter={filter} hasDates={false} />}
 		>
+			<ListFilterDialog filter={filter} title="Filter Qualities" fields={filterFields} />
 			<CreateQualityPage
 				open={dialogOpen}
 				onClose={handleDialogClose}

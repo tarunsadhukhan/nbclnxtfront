@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, TextField, Tooltip, IconButton, Typography, Stack } from "@mui/material";
+import { Alert, Box, Snackbar, TextField, Tooltip, IconButton, Typography, Stack } from "@mui/material";
 import { DataGrid, GridColDef, GridFilterModel, GridPaginationModel, GridSortModel, GridRenderCellParams, GridValidRowModel } from "@mui/x-data-grid";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -86,6 +86,9 @@ type IndexWrapperProps<RowType extends GridValidRowModel & { id?: string | numbe
   onFilterClick?: () => void;
   /** Hide the grid's own column-menu filter (it only filters the rows on screen). */
   disableColumnFilter?: boolean;
+  /** Every row matching the filters in force, over all pages, for Export Excel.
+   *  Without it only the rows on screen are exported. */
+  fetchAllRows?: () => Promise<GridValidRowModel[]>;
 };
 
 function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number }>({
@@ -118,6 +121,7 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
   onSortModelChange,
   onFilterClick,
   disableColumnFilter,
+  fetchAllRows,
 }: IndexWrapperProps<RowType>) {
   const sidebarContext = useSidebarContextSafe();
   const hasMenuAccess = sidebarContext?.hasMenuAccess ?? (() => true);
@@ -130,6 +134,8 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
   const [showFilterBar, setShowFilterBar] = useState(true);
   const [showGridToolbar, setShowGridToolbar] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   const [searchInput, setSearchInput] = useState<string>(search?.value ?? "");
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -279,22 +285,30 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
     else if (onView && canView) onView(row);
   }, [canEdit, canView, isRowEditable, onEdit, onView]);
 
-  /** Exports the rows currently on screen as a styled .xlsx with the
-   *  company / branch / title header block.
-   *  ponytail: page-scoped — needs a backend export endpoint for full data. */
-  const exportExcel = useCallback(() => {
+  /** Exports a styled .xlsx with the company / branch / title header block: all rows
+   *  matching the filters when the page gives fetchAllRows, else the rows on screen. */
+  const exportExcel = useCallback(async () => {
     const company = sidebarContext?.selectedCompany;
     const branchName = company?.branches
       .filter((b) => sidebarContext?.selectedBranches.includes(b.branch_id))
       .map((b) => b.branch_name)
       .join(", ");
-    void exportRowsToExcel(
-      columns.filter((c) => !c.field.startsWith("__")),
-      rows,
-      (title ?? "export").replace(/\s+/g, "-").toLowerCase(),
-      { companyName: company?.co_name, branchName, reportName: title },
-    );
-  }, [columns, rows, title, sidebarContext]);
+    setExporting(true);
+    setExportError("");
+    try {
+      const exportRows: GridValidRowModel[] = fetchAllRows ? await fetchAllRows() : rows;
+      await exportRowsToExcel(
+        columns.filter((c) => !c.field.startsWith("__")) as GridColDef[],
+        exportRows,
+        (title ?? "export").replace(/\s+/g, "-").toLowerCase(),
+        { companyName: company?.co_name, branchName, reportName: title },
+      );
+    } catch (err: unknown) {
+      setExportError(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setExporting(false);
+    }
+  }, [columns, rows, title, sidebarContext, fetchAllRows]);
 
   const classicActions = useMemo(() => {
     const rowEditable = selectedRow ? (isRowEditable ? isRowEditable(selectedRow) : true) : false;
@@ -316,13 +330,13 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
       },
       // Pages own their fetch, so a full reload is the only refresh available here.
       { label: "Refresh", icon: <RefreshCw size={ICON} color={classic.ok} />, onClick: () => window.location.reload(), separatorBefore: true },
-      { label: "Export Excel", icon: <FileSpreadsheet size={ICON} color={classic.ok} />, onClick: exportExcel, disabled: rows.length === 0 },
+      { label: "Export Excel", icon: <FileSpreadsheet size={ICON} color={classic.ok} />, onClick: () => void exportExcel(), disabled: rows.length === 0 || exporting },
       { label: "Print", icon: <Printer size={ICON} color={classic.text} />, onClick: () => window.print() },
       { label: "Columns", icon: <Columns3 size={ICON} color={classic.accent} />, onClick: () => setShowGridToolbar((v) => !v), active: showGridToolbar, separatorBefore: true },
       { label: "Filter", icon: <Filter size={ICON} color={classic.accent} />, onClick: onFilterClick ?? (() => setShowFilterBar((v) => !v)), active: onFilterClick ? false : showFilterBar },
       { label: "Close", icon: <X size={ICON} color={classic.danger} />, onClick: () => router.push("/dashboardportal"), separatorBefore: true },
     ];
-  }, [createAction, createAllowed, selectedRow, isRowEditable, onEdit, onView, canEdit, canView, exportExcel, rows.length, showGridToolbar, showFilterBar, onFilterClick, router]);
+  }, [createAction, createAllowed, selectedRow, isRowEditable, onEdit, onView, canEdit, canView, exportExcel, exporting, rows.length, showGridToolbar, showFilterBar, onFilterClick, router]);
 
   if (isClassic) {
     const classicFilterBar = showFilterBar ? (
@@ -393,6 +407,14 @@ function IndexWrapper<RowType extends GridValidRowModel & { id?: string | number
           />
         </Box>
         {children}
+        <Snackbar
+          open={Boolean(exportError)}
+          autoHideDuration={4000}
+          onClose={() => setExportError("")}
+          anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        >
+          <Alert severity="error" onClose={() => setExportError("")}>{`Export failed: ${exportError}`}</Alert>
+        </Snackbar>
       </ClassicWindow>
     );
   }

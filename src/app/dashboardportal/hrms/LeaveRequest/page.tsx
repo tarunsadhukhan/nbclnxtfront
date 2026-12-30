@@ -14,6 +14,9 @@ import {
   Tabs,
 } from "@mui/material";
 import IndexWrapper from "@/components/ui/IndexWrapper";
+import {
+  ListFilterBar, ListFilterDialog, useListFilter, type ListFilterField,
+} from "@/components/ui/ListFilter";
 import { useSelectedCompanyCoId } from "@/hooks/use-selected-company-coid";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import {
@@ -24,8 +27,7 @@ import {
 import LeaveAvailableGrid from "./_components/LeaveAvailableGrid";
 import LeaveCancellation from "./_components/LeaveCancellation";
 import LeaveProcess from "./_components/LeaveProcess";
-import LeaveTypeSelect from "./_components/LeaveTypeSelect";
-import PeriodSelect from "./_components/PeriodSelect";
+import { DAYS_OF_WEEK } from "./createLeaveRequest/utils/leaveSpan";
 import {
   LeavePeriod,
   LeaveRequestListRow,
@@ -56,6 +58,21 @@ const computeLeaveDays = (row: LeaveRequestListRow): number => {
   return days > 0 ? days : 0;
 };
 
+/** `page_size` that brings every leave in one page, for the export. */
+const ALL_ROWS = 1_000_000;
+
+const STATUS_OPTIONS = STATUS_FILTER_OPTIONS.map((s) => ({ label: s.label, value: String(s.id) }));
+const DAY_OFF_OPTIONS = DAYS_OF_WEEK.map((d) => ({ label: d, value: d }));
+
+/** The row as the grid shows it: the export writes the row's own values. */
+const toExportRow = (row: LeaveRequestListRow) => ({
+  ...row,
+  leave_from_date: formatDDMMYYYY(row.leave_from_date),
+  leave_to_date: formatDDMMYYYY(row.leave_to_date),
+  leave_days: computeLeaveDays(row),
+  status: STATUS_LABELS[Number(row.status)] ?? String(row.status ?? ""),
+});
+
 export default function LeaveRequestPage() {
   const router = useRouter();
   const { coId } = useSelectedCompanyCoId();
@@ -77,11 +94,11 @@ export default function LeaveRequestPage() {
     pageSize: 20,
   });
   const [searchQuery, setSearchQuery] = useState("");
-  const [leaveTypeId, setLeaveTypeId] = useState<string>("");
-  const [ebNo, setEbNo] = useState<string>("");
-  const [statusId, setStatusId] = useState<string>("");
+  const toFirstPage = useCallback(() => setPaginationModel((prev) => ({ ...prev, page: 0 })), []);
+  // Kept while a leave is opened or entered on its own page.
+  const filter = useListFilter(toFirstPage, "leaveRequest");
+  const filters = filter.values;
   const [periods, setPeriods] = useState<LeavePeriod[]>([]);
-  const [payPeriodId, setPayPeriodId] = useState(0);
   const [tab, setTab] = useState<
     "requests" | "available" | "cancellation" | "process"
   >("requests");
@@ -123,10 +140,9 @@ export default function LeaveRequestPage() {
     }
   }, [branchId, selectedBranches]);
 
-  // The periods belong to the branch, so the filter starts again with another one.
+  // The periods belong to the branch.
   useEffect(() => {
     setPeriods([]);
-    setPayPeriodId(0);
     if (!branchId) return;
     let active = true;
     (async () => {
@@ -147,21 +163,50 @@ export default function LeaveRequestPage() {
     };
   }, [branchId]);
 
+  // A chosen period of another branch is dropped.
+  const applyFilters = filter.apply;
+  useEffect(() => {
+    const chosen = filters.pay_period_id;
+    if (chosen && periods.length && !periods.some((p) => String(p.pay_period_id) === chosen)) {
+      applyFilters({ ...filters, pay_period_id: "" });
+    }
+  }, [periods, filters, applyFilters]);
+
+  const filterFields = useMemo<ListFilterField[]>(
+    () => [
+      { key: "from_date", label: "From Date", type: "date" },
+      { key: "to_date", label: "To Date", type: "date" },
+      { key: "eb_no", label: "Employee Code", type: "text" },
+      { key: "worker_name", label: "Worker Name", type: "text" },
+      {
+        key: "leave_type_id", label: "Leave Type", type: "select",
+        options: leaveTypeOptions.map((o) => ({
+          label: o.leave_type_description || o.leave_type_code, value: String(o.leave_type_id),
+        })),
+      },
+      ...(periods.length
+        ? [{
+            key: "pay_period_id", label: "Period", type: "select" as const,
+            options: periods.map((p) => ({ label: p.name, value: String(p.pay_period_id) })),
+          }]
+        : []),
+      { key: "day_off", label: "D/Off", type: "select", options: DAY_OFF_OPTIONS },
+      { key: "non_working_days", label: "Non Working Days", type: "number" },
+      { key: "status_id", label: "Status", type: "select", options: STATUS_OPTIONS },
+    ],
+    [leaveTypeOptions, periods],
+  );
+
   const branchName =
     branchOptions.find((b) => String(b.branch_id) === branchId)?.branch_name ?? "";
 
-  const fetchData = useCallback(async () => {
-    if (!branchId) return;
-    setLoading(true);
-    try {
+  const fetchRows = useCallback(
+    async (page: number, pageSize: number) => {
       const { data, error } = await fetchLeaveRequestList(branchId, {
-        page: paginationModel.page + 1,
-        page_size: paginationModel.pageSize,
+        ...filters,
+        page,
+        page_size: pageSize,
         search: searchQuery || undefined,
-        leave_type_id: leaveTypeId || undefined,
-        eb_no: ebNo || undefined,
-        status_id: statusId || undefined,
-        pay_period_id: payPeriodId || undefined,
       });
       if (error || !data) {
         throw new Error(error || "Failed to fetch leave requests");
@@ -172,8 +217,23 @@ export default function LeaveRequestPage() {
           id: (r.id ?? r.leave_transaction_id) as number,
         }),
       ) as LeaveRequestListRow[];
-      setRows(mapped);
-      setTotalRows((data.total as number) ?? mapped.length);
+      return { rows: mapped, total: (data.total as number) ?? mapped.length };
+    },
+    [branchId, filters, searchQuery],
+  );
+
+  const fetchAllRows = useCallback(
+    async () => (await fetchRows(1, ALL_ROWS)).rows.map(toExportRow),
+    [fetchRows],
+  );
+
+  const fetchData = useCallback(async () => {
+    if (!branchId) return;
+    setLoading(true);
+    try {
+      const data = await fetchRows(paginationModel.page + 1, paginationModel.pageSize);
+      setRows(data.rows);
+      setTotalRows(data.total);
     } catch (err: unknown) {
       setSnackbar({
         open: true,
@@ -183,16 +243,7 @@ export default function LeaveRequestPage() {
     } finally {
       setLoading(false);
     }
-  }, [
-    branchId,
-    paginationModel.page,
-    paginationModel.pageSize,
-    searchQuery,
-    leaveTypeId,
-    ebNo,
-    statusId,
-    payPeriodId,
-  ]);
+  }, [branchId, fetchRows, paginationModel.page, paginationModel.pageSize]);
 
   useEffect(() => {
     fetchData();
@@ -313,13 +364,19 @@ export default function LeaveRequestPage() {
         loading={loading}
         search={{
           value: searchQuery,
-          onChange: (e) => setSearchQuery(e.target.value),
+          onChange: (e) => {
+            setSearchQuery(e.target.value);
+            toFirstPage();
+          },
           placeholder: "Search by worker name...",
         }}
         createAction={{ label: "Apply Leave", onClick: handleCreate }}
         onView={handleView}
         onEdit={handleEdit}
         isRowEditable={isRowEditable}
+        onFilterClick={filter.open}
+        disableColumnFilter
+        fetchAllRows={fetchAllRows}
         toolbarContent={
           <Stack direction="row" spacing={1.5} alignItems="center">
             {branchOptions.length > 1 ? (
@@ -328,7 +385,10 @@ export default function LeaveRequestPage() {
                 size="small"
                 label="Branch"
                 value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
+                onChange={(e) => {
+                  setBranchId(e.target.value);
+                  toFirstPage();
+                }}
                 sx={{ minWidth: 160 }}
               >
                 {branchOptions.map((b) => (
@@ -338,52 +398,12 @@ export default function LeaveRequestPage() {
                 ))}
               </TextField>
             ) : null}
-            <LeaveTypeSelect
-              placeholder="All"
-              sx={{ minWidth: 200 }}
-              options={leaveTypeOptions}
-              value={leaveTypeId}
-              onChange={(value) => {
-                setLeaveTypeId(value);
-                setPaginationModel((prev) => ({ ...prev, page: 0 }));
-              }}
-            />
-            {periods.length ? (
-              <PeriodSelect
-                periods={periods}
-                value={payPeriodId}
-                onChange={(value) => {
-                  setPayPeriodId(value);
-                  setPaginationModel((prev) => ({ ...prev, page: 0 }));
-                }}
-                sx={{ minWidth: 160 }}
-              />
-            ) : null}
-            <TextField
-              size="small"
-              label="Employee Code"
-              value={ebNo}
-              onChange={(e) => setEbNo(e.target.value)}
-              sx={{ minWidth: 140 }}
-            />
-            <TextField
-              select
-              size="small"
-              label="Status"
-              value={statusId}
-              onChange={(e) => setStatusId(e.target.value)}
-              sx={{ minWidth: 160 }}
-            >
-              <MenuItem value="">All</MenuItem>
-              {STATUS_FILTER_OPTIONS.map((s) => (
-                <MenuItem key={s.id} value={String(s.id)}>
-                  {s.label}
-                </MenuItem>
-              ))}
-            </TextField>
+            <ListFilterBar filter={filter} />
           </Stack>
         }
-      />
+      >
+        <ListFilterDialog filter={filter} title="Filter Leave Requests" fields={filterFields} />
+      </IndexWrapper>
       )}
 
       <Snackbar

@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Alert, Box, Paper, TextField, Typography } from "@mui/material";
+import React, { useEffect, useMemo, useState } from "react";
+import { Alert, Box, Paper, Typography } from "@mui/material";
 import { Button } from "@/components/ui/button";
+import { ListFilterBar, ListFilterDialog, type ListFilterField } from "@/components/ui/ListFilter";
 import { fetchLeaveProcessList, processLeaves } from "@/utils/hrmsService";
+import { useLeaveFilter, YES_NO_OPTIONS } from "../hooks/useLeaveFilter";
 import { useLeaveRows } from "../hooks/useLeaveRows";
 import {
   countOtherFortnight,
@@ -16,23 +18,29 @@ import LeaveConfirmDialog from "./LeaveConfirmDialog";
 import LeaveTickGrid from "./LeaveTickGrid";
 import PeriodSelect from "./PeriodSelect";
 
-const NO_FILTERS: Readonly<Record<"from_date" | "to_date" | "fn_end_date", string>> = Object.freeze({ from_date: "", to_date: "", fn_end_date: "" });
+const NO_DATES = Object.freeze({ from_date: "", to_date: "", fn_end_date: "" });
+const fetchAll = (branchId: string) => fetchLeaveProcessList(branchId, NO_DATES);
 
 /** Puts approved leaves into the fortnight whose wages pay them. */
 export default function LeaveProcess({ branchId, branchName }: { branchId: string; branchName: string }) {
-  const [filters, setFilters] = useState({ ...NO_FILTERS });
+  const { filter, fetchRows, fields } = useLeaveFilter(branchId, fetchAll);
   const [periodId, setPeriodId] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const {
-    rows, periods, ticked, onTick, loading, saving, message, showError, clearMessage, fill, submit,
+    rows, periods, ticked, onTick, loading, saving, message, showError, clearMessage, submit,
   } = useLeaveRows({
     branchId,
-    fetchRows: fetchLeaveProcessList,
-    initialFilters: NO_FILTERS,
+    fetchRows,
     tickAll: true,
   });
 
   useEffect(() => setPeriodId(0), [branchId]);
+  useEffect(() => clearMessage(), [filter.values, clearMessage]);
+
+  const filterFields = useMemo<ListFilterField[]>(
+    () => [...fields, { key: "already_paid", label: "Already Paid", type: "select", options: YES_NO_OPTIONS }],
+    [fields],
+  );
 
   const period = periods.find((p) => p.pay_period_id === periodId);
   const toPay = ticked.filter((r) => !r.already_paid);
@@ -76,33 +84,9 @@ export default function LeaveProcess({ branchId, branchName }: { branchId: strin
           helperText={period ? `F/N ends ${formatIsoDate(period.to_date)}` : "Fortnight the leaves are paid in"}
           sx={{ width: 240 }}
         />
-        <TextField
-          size="small"
-          type="date"
-          label="Leave From"
-          value={filters.from_date}
-          onChange={(e) => setFilters({ ...filters, from_date: e.target.value })}
-          InputLabelProps={{ shrink: true }}
-        />
-        <TextField
-          size="small"
-          type="date"
-          label="Leave To"
-          value={filters.to_date}
-          onChange={(e) => setFilters({ ...filters, to_date: e.target.value })}
-          InputLabelProps={{ shrink: true }}
-        />
-        <TextField
-          size="small"
-          type="date"
-          label="F/N End Date"
-          value={filters.fn_end_date}
-          onChange={(e) => setFilters({ ...filters, fn_end_date: e.target.value })}
-          InputLabelProps={{ shrink: true }}
-        />
-        <Button variant="outline" onClick={() => fill(filters)}>
-          Fill
-        </Button>
+        <Box sx={{ minHeight: 40, display: "flex", alignItems: "center" }}>
+          <ListFilterBar filter={filter} />
+        </Box>
         <Button
           className="ml-auto"
           disabled={loading || saving || !ticked.length}
@@ -123,6 +107,7 @@ export default function LeaveProcess({ branchId, branchName }: { branchId: strin
         onTick={onTick}
         loading={loading}
       />
+      <ListFilterDialog filter={filter} title="Filter Leave Process" fields={filterFields} />
       <LeaveConfirmDialog
         open={confirming}
         title="Process leave"

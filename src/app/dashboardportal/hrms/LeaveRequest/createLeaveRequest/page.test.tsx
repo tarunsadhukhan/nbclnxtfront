@@ -46,7 +46,7 @@ const fill = async (days: string, period: string | null = "DEC/26/01") => {
   fireEvent.change(code, { target: { value: "010135" } });
   fireEvent.blur(code);
   await screen.findByDisplayValue("MOHINDER PASWAN");
-  fireEvent.mouseDown(dropdown(/Leave Type/));
+  // Leave Type has the focus since the page opened, so its list is already open
   fireEvent.click(await screen.findByRole("option", { name: "PAID LEAVE" }));
   if (period) {
     fireEvent.mouseDown(dropdown(/Period/));
@@ -139,10 +139,12 @@ describe("paid leave balance on the leave request form", { timeout: 15000 }, () 
     expect(api.fetchWorkerByEbNo.mock.calls).toEqual([[87, "010135"]]);
   });
 
-  it("opens with the focus in Employee Code and its list shown", async () => {
+  it("opens with the focus in Leave Type and its list shown, then goes to Employee Code", async () => {
     render(<CreateLeaveRequestPage />);
-    expect(document.activeElement).toBe(dropdown(/Employee Code/));
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+    expect(document.activeElement).toBe(dropdown(/Leave Type/));
+    fireEvent.click(await screen.findByRole("option", { name: "PAID LEAVE" }));
+    await waitFor(() => expect(document.activeElement).toBe(dropdown(/Employee Code/)));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "010135 - MOHINDER PASWAN", "010136 - ARUN DAS"]);
   });
 
