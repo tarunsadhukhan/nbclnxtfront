@@ -33,13 +33,15 @@ interface ProcessResult {
   /** daily attendance rows updated by this run */
   changed: number;
   shifts?: { wdate: string; wshift: string; rows: number }[];
-  /** NBJCL only: ATTEN rows replaced / written, as the legacy procedure does */
+  /** NBJCL and "Winsome Attendance Process (Bulk)": ATTEN rows replaced / written, as the legacy procedure does */
   atten?: { deleted: number; inserted: number };
 }
 
 interface AttendanceProcessFormProps {
   /** true = "Attendance Process - BULK" (date range, every shift); false = one date + shift. */
   bulk: boolean;
+  /** true = "Winsome Attendance Process (Bulk)": a bulk run that writes ATTEN, not daily attendance. */
+  winsomeAtten?: boolean;
 }
 
 /** Branch whose process writes ATTEN only (backend LEGACY_SCOPE). */
@@ -62,9 +64,19 @@ const bulkSchema = z
  * daily_attendance rows and notes each change in their remarks.
  * NBJCL uses the same screens; the backend picks its rules by branch: it rebuilds the ATTEN rows of the dates /
  * shift from daily_attendance, as the legacy procedure, and changes nothing in daily_attendance.
+ * There DUTY in the second shift of the day, and every shift of a worker on approved leave, becomes VOUCHER.
  * Backend: pyhback src/hrms/winsomeAttendanceProcess.py.
+ * winsomeAtten is Winsome's own rebuild of ATTEN by Attn_Process. Backend: pyhback src/hrms/winsomeAttenBulk.py.
  */
-export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormProps) {
+export default function AttendanceProcessForm({ bulk, winsomeAtten = false }: AttendanceProcessFormProps) {
+  const title = winsomeAtten
+    ? "Winsome Attendance Process (Bulk)"
+    : bulk
+      ? "Attendance Process - BULK"
+      : "Attendance Process";
+  const bulkUrl = winsomeAtten
+    ? apiRoutesPortalMasters.WINSOME_ATTEN_REBUILD_BULK
+    : apiRoutesPortalMasters.WINSOME_ATTEN_PROCESS_BULK;
   const { selectedBranches } = useSidebarContext();
   const branchId = selectedBranches.length > 0 ? selectedBranches[0] : undefined;
 
@@ -100,7 +112,7 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
     setRunning(true);
     setResult(null);
     const { data, error: err } = await fetchWithCookie<{ message: string; data: ProcessResult }>(
-      bulk ? apiRoutesPortalMasters.WINSOME_ATTEN_PROCESS_BULK : apiRoutesPortalMasters.WINSOME_ATTEN_PROCESS,
+      bulk ? bulkUrl : apiRoutesPortalMasters.WINSOME_ATTEN_PROCESS,
       "POST",
       bulk ? { branch_id: branchId, from_date: fromDate, to_date: toDate } : { branch_id: branchId, wdate, wshift },
     );
@@ -119,7 +131,7 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
 
   return (
     <Box sx={{ p: 2, display: "flex", flexDirection: "column", gap: 2, maxWidth: 640 }}>
-      <Typography variant="h6">{bulk ? "Attendance Process - BULK" : "Attendance Process"}</Typography>
+      <Typography variant="h6">{title}</Typography>
       <Paper variant="outlined" sx={{ p: 2, display: "flex", flexDirection: "column", gap: 2 }}>
         {branchId == null && <Alert severity="info">Select a company and branch in the sidebar.</Alert>}
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
@@ -153,14 +165,16 @@ export default function AttendanceProcessForm({ bulk }: AttendanceProcessFormPro
         {result && <Alert severity="success" onClose={() => setResult(null)}>{result}</Alert>}
       </Paper>
       <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-        <DialogTitle>Attendance Process</DialogTitle>
+        <DialogTitle>{winsomeAtten ? title : "Attendance Process"}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             {bulk
               ? `Do you want to process attendance from ${fromDate} to ${toDate}? `
               : `Do you want to process ${wdate} shift ${wshift}? `}
-            {Number(branchId) === NBJCL_BRANCH_ID
-              ? "The ATTEN rows are written again from approved daily attendance. Daily attendance is not changed."
+            {winsomeAtten
+              ? "The ATTEN rows of these dates are deleted and written again from approved daily attendance. Daily attendance is not changed."
+              : Number(branchId) === NBJCL_BRANCH_ID
+              ? "The ATTEN rows are written again from approved daily attendance: regular duty in a second shift of the day, and every shift worked on approved leave, becomes VOUCHER. Daily attendance is not changed."
               : "Approved daily attendance is updated and each change is written in its remarks."}
           </DialogContentText>
         </DialogContent>
