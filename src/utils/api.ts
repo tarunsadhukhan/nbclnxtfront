@@ -1002,6 +1002,7 @@ const apiRoutesPortalMasters = {
     WEAVING_PROD_TABLE: `${API_URL}/production/get_weaving_prod_table`,
     WEAVING_PROD_BY_ID: `${API_URL}/production/get_weaving_prod_by_id`,
     WEAVING_PROD_CREATE: `${API_URL}/production/weaving_prod_create`,
+    WEAVING_PROD_REPLACE_DATE: `${API_URL}/production/weaving_prod_replace_date`,
     WEAVING_PROD_EDIT: `${API_URL}/production/weaving_prod_edit`,
     WEAVING_PROD_DELETE: `${API_URL}/production/weaving_prod_delete`,
 
