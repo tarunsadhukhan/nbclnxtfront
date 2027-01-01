@@ -848,6 +848,8 @@ const apiRoutesPortalMasters = {
     WINSOME_ATTEN_SHIFTS: `${API_URL}/hrms/winsome_atten_shifts`,
     WINSOME_ATTEN_PROCESS: `${API_URL}/hrms/winsome_atten_process`,
     WINSOME_ATTEN_PROCESS_BULK: `${API_URL}/hrms/winsome_atten_process_bulk`,
+    // the same rules, but writing the ATTEN table and leaving daily_attendance as it is
+    WINSOME_ATTEN_REBUILD_BULK: `${API_URL}/hrms/winsome_atten_rebuild_bulk`,
 
     // Staff Salary Process (legacy SP_SalaryProcessing -> PaySalary + paywages)
     SALARY_PROCESS_SETUP: `${API_URL}/hrms/salary_process_setup`,
