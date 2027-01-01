@@ -63,6 +63,11 @@ export interface Option {
   value: string;
 }
 
+/** Worker option from the setup endpoint — value is the eb_id. */
+export interface EmployeeOption extends Option {
+  emp_code: string | null;
+}
+
 /** Loom option from the setup endpoint — value is the machine_id. */
 export interface MachineOption extends Option {
   /** HESS (hessian loom) or SACK (sacking loom), from the loom's dept. */
@@ -75,6 +80,7 @@ export interface MachineOption extends Option {
  * amount; the server re-resolves it at save time.
  */
 export interface QualityOption extends Option {
+  quality_code: string;
   quality_rate: number | null;
   /** HESS or SACK, from the quality's dept — the sheet's TYPE column. */
   quality_type: string;
@@ -82,7 +88,7 @@ export interface QualityOption extends Option {
 
 /** Body of GET /production/weaving_prod_setup. */
 export interface WeavingProdSetup {
-  employees: Option[];
+  employees: EmployeeOption[];
   shifts: Option[];
   machines: MachineOption[];
   qualities: QualityOption[];
@@ -101,6 +107,10 @@ export interface WeavingProdGridRow {
   quality_id: number | "";
   wk_hrs: string;
   prod: string;
+  /** Shift from an uploaded sheet; "" = the Spell / Shift chosen at the top. */
+  shift: string;
+  /** Came from Upload Excel — replaced by the next upload while unsaved. */
+  uploaded: boolean;
   /** weaving_prod_id once this row has been saved; null while unsaved. */
   saved_id: number | null;
   /** Edited since last save — pending again, picked up by Save All. */

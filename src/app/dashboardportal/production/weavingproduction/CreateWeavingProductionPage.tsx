@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
-  Autocomplete,
+  Backdrop,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
@@ -24,13 +24,16 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { Save as SaveIcon, Trash2 as DeleteIcon, X } from "lucide-react";
+import { Save as SaveIcon, Upload as UploadIcon, X } from "lucide-react";
 import { entryGridCellColorsSx, fullScreenBesideSidebar, handleGridEnterKey } from "@/components/ui/entryGrid";
 import { fetchWithCookie } from "@/utils/apiClient2";
 import { apiRoutesPortalMasters } from "@/utils/api";
 import { useSidebarContext } from "@/components/dashboard/sidebarContext";
 import { todayIso } from "@/components/reports/reportDates";
+import WeavingProdEntryRow, { cellSx, isRowSavedClean } from "./_components/WeavingProdEntryRow";
+import { lpSheetName, readWeavingUpload } from "./weavingUpload";
 import type {
+  EmployeeOption,
   MachineOption,
   Option,
   QualityOption,
@@ -40,11 +43,15 @@ import type {
 } from "./types";
 
 const EMPTY_OPTIONS: Option[] = Object.freeze([]) as unknown as Option[];
+const EMPTY_EMPLOYEES: EmployeeOption[] = Object.freeze([]) as unknown as EmployeeOption[];
 const EMPTY_MACHINES: MachineOption[] = Object.freeze([]) as unknown as MachineOption[];
 const EMPTY_QUALITIES: QualityOption[] = Object.freeze([]) as unknown as QualityOption[];
 
-/** Payable share of the value — the sheet's PAYBLE AMT is a flat 80%. */
-const PAYABLE_PCT = 0.8;
+/** `detail` of a refused WEAVING_PROD_REPLACE_DATE call. */
+interface ReplaceErrorDetail {
+  existing?: number;
+  errors?: { row: number; error: string }[];
+}
 
 interface Props {
   open: boolean;
@@ -61,6 +68,8 @@ const blankGridRow = (): WeavingProdGridRow => ({
   quality_id: "",
   wk_hrs: "",
   prod: "",
+  shift: "",
+  uploaded: false,
   saved_id: null,
   dirty: false,
   remarks: null,
@@ -72,11 +81,6 @@ const carryForwardRow = (from: WeavingProdGridRow): WeavingProdGridRow => ({
   ...blankGridRow(),
   quality_id: from.quality_id,
 });
-
-/** Saved and untouched since — shown as "Saved", skipped by Save All. */
-function isRowSavedClean(row: WeavingProdGridRow): boolean {
-  return row.saved_id != null && !row.dirty;
-}
 
 /** A row is "complete" when it can become a saved line: worker, MC-1 and
  * quality chosen, prod > 0. */
@@ -103,9 +107,6 @@ function isRowBlank(row: WeavingProdGridRow): boolean {
   );
 }
 
-// Shared spreadsheet-cell styling — full grid lines (theme divider token) and
-// tight padding, applied to every TableCell instead of repeating it per cell.
-const cellSx = { border: "1px solid", borderColor: "divider", py: 0.5, px: 1 } as const;
 const headCellSx = { ...cellSx, fontWeight: 600, backgroundColor: "action.hover" } as const;
 
 /**
@@ -119,7 +120,10 @@ const headCellSx = { ...cellSx, fontWeight: 600, backgroundColor: "action.hover"
  * from the selected quality master row). A saved, unedited row shows a green
  * "Saved" chip; any edit (or a header date/spell change) makes it pending
  * again. "Save All" loops the pending rows, skipping blanks and saved-clean
- * rows. EDIT: the record loads as a single grid row with its saved id. Rate,
+ * rows. "Upload Excel" fills the grid from the LP workbook's sheet for the
+ * production date (see weavingUpload.ts); rows carrying their own shift keep it,
+ * and saving an upload replaces everything already entered for that date.
+ * EDIT: the record loads as a single grid row with its saved id. Rate,
  * value and payable preview from the wages quality master; the server
  * resolves the real rate at save time.
  */
@@ -136,7 +140,9 @@ export default function CreateWeavingProductionPage({
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [employees, setEmployees] = useState<Option[]>(EMPTY_OPTIONS);
+  /** Save All progress; null for a single-row save. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [employees, setEmployees] = useState<EmployeeOption[]>(EMPTY_EMPLOYEES);
   const [shifts, setShifts] = useState<Option[]>(EMPTY_OPTIONS);
   const [machines, setMachines] = useState<MachineOption[]>(EMPTY_MACHINES);
   const [qualities, setQualities] = useState<QualityOption[]>(EMPTY_QUALITIES);
@@ -144,6 +150,22 @@ export default function CreateWeavingProductionPage({
   const [prodDate, setProdDate] = useState("");
   const [shift, setShift] = useState("");
   const [rows, setRows] = useState<WeavingProdGridRow[]>(() => [blankGridRow()]);
+
+  /** Entries an upload would remove, while asking for confirmation. */
+  const [replaceCount, setReplaceCount] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState<{
+    severity: "success" | "warning" | "error";
+    text: string;
+    issues: string[];
+  } | null>(null);
+
+  // Save All sits below a long grid — bring its result message into view.
+  const noteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (uploadNote) noteRef.current?.scrollIntoView?.({ block: "center" });
+  }, [uploadNote]);
 
   const [snackbar, setSnackbar] = useState<{
     open: boolean;
@@ -172,7 +194,7 @@ export default function CreateWeavingProductionPage({
         notifyError(error || "Failed to load dropdown options");
         return;
       }
-      setEmployees(data.data?.employees ?? EMPTY_OPTIONS);
+      setEmployees(data.data?.employees ?? EMPTY_EMPLOYEES);
       setShifts(data.data?.shifts ?? EMPTY_OPTIONS);
       setMachines(data.data?.machines ?? EMPTY_MACHINES);
       setQualities(data.data?.qualities ?? EMPTY_QUALITIES);
@@ -203,6 +225,8 @@ export default function CreateWeavingProductionPage({
           quality_id: rec.quality_id ?? "",
           wk_hrs: rec.wk_hrs != null ? String(rec.wk_hrs) : "",
           prod: rec.prod_qty != null ? String(rec.prod_qty) : "",
+          shift: "",
+          uploaded: false,
           saved_id: rec.weaving_prod_id,
           dirty: false,
           remarks: rec.remarks ?? null,
@@ -223,11 +247,12 @@ export default function CreateWeavingProductionPage({
       setProdDate(todayIso());
       setShift("");
       setRows([blankGridRow()]);
+      setUploadNote(null);
     }
   }, [open, editId, loadRecord]);
 
   const employeeById = useMemo(() => {
-    const m = new Map<number, Option>();
+    const m = new Map<number, EmployeeOption>();
     for (const o of employees) m.set(Number(o.value), o);
     return m;
   }, [employees]);
@@ -270,6 +295,43 @@ export default function CreateWeavingProductionPage({
     );
   }, []);
 
+  /** Uploaded rows belong to the sheet of one date, so a new date drops the unsaved ones. */
+  const handleDateChange = (value: string) => {
+    setProdDate(value);
+    markSavedRowsDirty();
+    setUploadNote(null);
+    setRows((prev) => {
+      const kept = prev.filter((r) => !r.uploaded || r.saved_id != null);
+      if (kept.length === prev.length) return prev;
+      return kept.length > 0 ? kept : [blankGridRow()];
+    });
+  };
+
+  const handleUpload = async (file: File) => {
+    setUploading(true);
+    try {
+      const { rows: loaded, issues, summary } = await readWeavingUpload(
+        await file.arrayBuffer(),
+        prodDate,
+        { employees, shifts, machines, qualities },
+      );
+      // A corrected file replaces the previous upload; keyed and saved rows stay.
+      setRows((prev) => [
+        ...prev.filter((r) => r.saved_id != null || (!r.uploaded && !isRowBlank(r))),
+        ...loaded,
+      ]);
+      setUploadNote({ severity: issues.length > 0 ? "warning" : "success", text: summary, issues });
+    } catch (err: unknown) {
+      setUploadNote({
+        severity: "error",
+        text: err instanceof Error ? err.message : "Could not read the Excel file",
+        issues: [],
+      });
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const removeRow = useCallback((index: number) => {
     setRows((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
   }, []);
@@ -277,30 +339,34 @@ export default function CreateWeavingProductionPage({
   const nonBlankRows = useMemo(() => rows.filter((r) => !isRowBlank(r)), [rows]);
   const pendingRows = useMemo(() => nonBlankRows.filter((r) => !isRowSavedClean(r)), [nonBlankRows]);
 
-  const headerValid = prodDate.trim() !== "" && shift.trim() !== "";
-  const rowSaveable = (r: WeavingProdGridRow) => headerValid && isRowComplete(r);
+  const showShift = rows.some((r) => r.shift !== "");
+  const rowSaveable = (r: WeavingProdGridRow) =>
+    prodDate.trim() !== "" && (r.shift || shift).trim() !== "" && isRowComplete(r);
 
   // Save All only sends pending rows (unsaved or edited); "Saved" rows are skipped.
   const canSaveAll =
     pendingRows.length > 0 && nonBlankRows.every((r) => rowSaveable(r));
 
+  /** Request body of one grid row. */
+  const rowBody = useCallback((r: WeavingProdGridRow) => ({
+    branch_id: branchId ?? null,
+    prod_date: prodDate,
+    shift: r.shift || shift,
+    eb_id: r.eb_id,
+    machine_id: r.machine_id,
+    machine_id2: r.machine_id2 === "" ? null : r.machine_id2,
+    line_no: r.line_no.trim() || null,
+    quality_id: r.quality_id,
+    wk_hrs: r.wk_hrs.trim() === "" ? null : Number(r.wk_hrs),
+    prod_qty: Number(r.prod),
+    remarks: r.remarks,
+  }), [branchId, prodDate, shift]);
+
   /** POST a new row or PUT an already-saved one; returns the row's server id. */
-  const saveRowRequest = async (
+  const saveRowRequest = useCallback(async (
     r: WeavingProdGridRow,
   ): Promise<{ id: number | null; error: string | null }> => {
-    const body = {
-      branch_id: branchId ?? null,
-      prod_date: prodDate,
-      shift,
-      eb_id: r.eb_id,
-      machine_id: r.machine_id,
-      machine_id2: r.machine_id2 === "" ? null : r.machine_id2,
-      line_no: r.line_no.trim() || null,
-      quality_id: r.quality_id,
-      wk_hrs: r.wk_hrs.trim() === "" ? null : Number(r.wk_hrs),
-      prod_qty: Number(r.prod),
-      remarks: r.remarks,
-    };
+    const body = rowBody(r);
     if (r.saved_id != null) {
       const { error } = await fetchWithCookie(
         `${apiRoutesPortalMasters.WEAVING_PROD_EDIT}/${r.saved_id}`,
@@ -315,7 +381,7 @@ export default function CreateWeavingProductionPage({
       body,
     );
     return { id: data?.weaving_prod_id ?? null, error: error ?? null };
-  };
+  }, [rowBody]);
 
   const markRowSaved = useCallback((index: number, id: number | null) => {
     setRows((prev) =>
@@ -325,10 +391,10 @@ export default function CreateWeavingProductionPage({
     );
   }, []);
 
-  const handleSaveRow = async (index: number) => {
+  const handleSaveRow = useCallback(async (row: WeavingProdGridRow, index: number) => {
     setSaving(true);
     try {
-      const { id, error } = await saveRowRequest(rows[index]);
+      const { id, error } = await saveRowRequest(row);
       if (error) throw new Error(`Row ${index + 1}: ${error}`);
       markRowSaved(index, id);
       onSaved?.(`Row ${index + 1} saved`);
@@ -337,24 +403,53 @@ export default function CreateWeavingProductionPage({
     } finally {
       setSaving(false);
     }
-  };
+  }, [saveRowRequest, markRowSaved, notifyError, onSaved]);
 
-  const handleSaveAll = async () => {
+  /**
+   * Save an upload: the grid becomes the date's only entries. The server first
+   * answers 409 with the number of entries it would remove; the save goes
+   * through once that number has been confirmed.
+   */
+  const handleReplaceDate = async (confirmedExisting: number) => {
+    setReplaceCount(null);
     setSaving(true);
     try {
-      let savedCount = 0;
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        if (isRowBlank(r) || isRowSavedClean(r)) continue;
-        const { id, error } = await saveRowRequest(r);
-        // Rows saved before the failing one keep their "Saved" state.
-        if (error) throw new Error(`Row ${i + 1}: ${error}`);
-        markRowSaved(i, id);
-        savedCount += 1;
+      // Row indexes, so server row numbers and ids map back onto the grid.
+      const sent = rows.flatMap((r, i) => (isRowBlank(r) ? [] : [i]));
+      const { data, error, status, payload } = await fetchWithCookie<{
+        removed: number;
+        weaving_prod_ids: number[];
+      }>(apiRoutesPortalMasters.WEAVING_PROD_REPLACE_DATE, "POST", {
+        branch_id: branchId ?? null,
+        prod_date: prodDate,
+        confirmed_existing: confirmedExisting,
+        rows: sent.map((i) => rowBody(rows[i])),
+      });
+      if (error || !data) {
+        const detail = (payload as { detail?: ReplaceErrorDetail } | undefined)?.detail;
+        if (status === 409 && detail?.existing !== undefined) {
+          setReplaceCount(detail.existing);
+          return;
+        }
+        const rowErrors = detail?.errors ?? [];
+        setUploadNote({
+          severity: "error",
+          text: `Nothing was saved${rowErrors.length > 0 ? " — correct or remove these rows" : `: ${error ?? "no reply from the server"}`}`,
+          issues: rowErrors.map((e) => `Row ${sent[e.row - 1] + 1}: ${e.error}`),
+        });
+        return;
       }
-      if (savedCount > 0) {
-        onSaved?.(savedCount === 1 ? "1 row saved" : `${savedCount} rows saved`);
-      }
+      const idByIndex = new Map(sent.map((i, n) => [i, data.weaving_prod_ids[n]]));
+      setRows((prev) =>
+        prev.map((row, i) =>
+          idByIndex.has(i) ? { ...row, saved_id: idByIndex.get(i) ?? null, dirty: false } : row,
+        ),
+      );
+      const text = `Saved successfully: ${sent.length} ${sent.length === 1 ? "row" : "rows"}.${
+        data.removed > 0 ? ` ${data.removed} earlier entries for this date were removed.` : ""
+      }`;
+      setUploadNote({ severity: "success", text, issues: [] });
+      onSaved?.(text);
     } catch (err: unknown) {
       notifyError(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -362,42 +457,67 @@ export default function CreateWeavingProductionPage({
     }
   };
 
-  const title = isEdit ? "Edit Weaving Production" : "Create Weaving Production";
+  const handleSaveAll = async () => {
+    if (rows.some((r) => r.uploaded && r.saved_id == null)) {
+      await handleReplaceDate(0);
+      return;
+    }
+    setSaving(true);
+    try {
+      const savedIds = new Map<number, number | null>();
+      const failures: string[] = [];
+      let done = 0;
+      setProgress({ done, total: pendingRows.length });
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (isRowBlank(r) || isRowSavedClean(r)) continue;
+        const { id, error } = await saveRowRequest(r);
+        // One refused row (e.g. already entered) must not hold back the rest.
+        if (error) failures.push(`Row ${i + 1}: ${error}`);
+        else savedIds.set(i, id);
+        done += 1;
+        setProgress({ done, total: pendingRows.length });
+      }
+      // Marked in one go — re-rendering per row crawls on a full upload.
+      setRows((prev) =>
+        prev.map((row, i) =>
+          savedIds.has(i)
+            ? { ...row, saved_id: savedIds.get(i) ?? row.saved_id, dirty: false }
+            : row,
+        ),
+      );
+      const savedCount = savedIds.size;
+      if (savedCount > 0) {
+        onSaved?.(savedCount === 1 ? "1 row saved" : `${savedCount} rows saved`);
+      }
+      if (failures.length > 0) {
+        setUploadNote({
+          severity: "error",
+          text: `Saved: ${savedCount}. Not saved: ${failures.length}.`,
+          issues: failures,
+        });
+      } else {
+        setUploadNote({
+          severity: "success",
+          text: `Saved successfully: ${savedCount} ${savedCount === 1 ? "row" : "rows"}.`,
+          issues: [],
+        });
+      }
+    } catch (err: unknown) {
+      notifyError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSaving(false);
+      setProgress(null);
+    }
+  };
 
-  /** Reusable loom cell — MC-1 and MC-2 differ only by field key. */
-  const renderMachineCell = (
-    i: number,
-    key: "machine_id" | "machine_id2",
-    row: WeavingProdGridRow,
-  ) => (
-    <TableCell sx={cellSx}>
-      <Autocomplete
-        autoHighlight
-        options={machines}
-        getOptionLabel={(opt) => opt.label}
-        value={row[key] === "" ? null : machineById.get(row[key] as number) ?? null}
-        onChange={(_, newVal) =>
-          setRowField(i, key, newVal ? Number(newVal.value) : "")
-        }
-        isOptionEqualToValue={(opt, val) => opt.value === val.value}
-        size="small"
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            variant="standard"
-            placeholder={key === "machine_id" ? "MC-1" : "MC-2"}
-            InputProps={{ ...params.InputProps, disableUnderline: true }}
-          />
-        )}
-      />
-    </TableCell>
-  );
+  const title = isEdit ? "Edit Weaving Production" : "Create Weaving Production";
 
   return (
     <>
       <Dialog
         open={open}
-        onClose={onClose}
+        onClose={saving ? undefined : onClose}
         {...fullScreenBesideSidebar}
       >
         <DialogTitle
@@ -433,7 +553,7 @@ export default function CreateWeavingProductionPage({
               <Box
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
+                  gridTemplateColumns: { xs: "1fr", sm: isEdit ? "repeat(2, 1fr)" : "1fr 1fr auto" },
                   gap: 2,
                 }}
               >
@@ -442,10 +562,8 @@ export default function CreateWeavingProductionPage({
                   size="small"
                   label="Production Date"
                   value={prodDate}
-                  onChange={(e) => {
-                    setProdDate(e.target.value);
-                    markSavedRowsDirty();
-                  }}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  disabled={saving || uploading}
                   slotProps={{ inputLabel: { shrink: true } }}
                   required
                 />
@@ -465,7 +583,50 @@ export default function CreateWeavingProductionPage({
                     </MenuItem>
                   ))}
                 </TextField>
+                {!isEdit && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".xlsx,.xls"
+                      hidden
+                      aria-label="Weaving production Excel file"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        // Cleared so the same file can be chosen again after a correction.
+                        e.target.value = "";
+                        if (file) void handleUpload(file);
+                      }}
+                    />
+                    <Tooltip title={prodDate ? `Reads sheet ${lpSheetName(prodDate)}` : "Enter the production date first"}>
+                      <span>
+                        <Button
+                          variant="outlined"
+                          startIcon={<UploadIcon size={18} />}
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={!prodDate || employees.length === 0 || uploading || saving}
+                          sx={{ height: "100%", whiteSpace: "nowrap" }}
+                        >
+                          {uploading ? "Reading..." : "Upload Excel"}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </>
+                )}
               </Box>
+
+              {uploadNote && (
+                <Alert ref={noteRef} severity={uploadNote.severity} onClose={() => setUploadNote(null)}>
+                  {uploadNote.text}
+                  {uploadNote.issues.length > 0 && (
+                    <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, maxHeight: 160, overflowY: "auto" }}>
+                      {uploadNote.issues.map((issue, n) => (
+                        <li key={n}>{issue}</li>
+                      ))}
+                    </Box>
+                  )}
+                </Alert>
+              )}
 
               <TableContainer sx={{ overflowX: "auto" }} onKeyDown={handleGridEnterKey}>
                 <Table
@@ -481,6 +642,7 @@ export default function CreateWeavingProductionPage({
                   <TableHead>
                     <TableRow>
                       <TableCell sx={{ ...headCellSx, width: 36 }}>#</TableCell>
+                      {showShift && <TableCell sx={{ ...headCellSx, width: 60 }}>Shift</TableCell>}
                       <TableCell sx={{ ...headCellSx, minWidth: 180 }}>EB No.</TableCell>
                       <TableCell sx={{ ...headCellSx, minWidth: 100 }}>MC-1</TableCell>
                       <TableCell sx={{ ...headCellSx, minWidth: 100 }}>MC-2</TableCell>
@@ -508,170 +670,25 @@ export default function CreateWeavingProductionPage({
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {rows.map((r, i) => {
-                      const quality =
-                        r.quality_id === "" ? undefined : qualityById.get(r.quality_id);
-                      const rate = quality?.quality_rate ?? null;
-                      const prod = Number(r.prod);
-                      const amount =
-                        rate != null && r.prod.trim() !== "" && Number.isFinite(prod) && prod > 0
-                          ? Math.round(rate * prod * 100) / 100
-                          : null;
-                      const payable =
-                        amount != null ? Math.round(amount * PAYABLE_PCT * 100) / 100 : null;
-                      return (
-                        <TableRow key={`weave-row-${i}`}>
-                          <TableCell sx={cellSx}>{i + 1}</TableCell>
-                          <TableCell sx={cellSx}>
-                            <Autocomplete
-                              autoHighlight
-                              options={employees}
-                              getOptionLabel={(opt) => opt.label}
-                              value={r.eb_id === "" ? null : employeeById.get(r.eb_id) ?? null}
-                              onChange={(_, newVal) =>
-                                setRowField(i, "eb_id", newVal ? Number(newVal.value) : "")
-                              }
-                              isOptionEqualToValue={(opt, val) => opt.value === val.value}
-                              size="small"
-                              renderInput={(params) => (
-                                <TextField
-                                  {...params}
-                                  variant="standard"
-                                  placeholder="EB No."
-                                  InputProps={{ ...params.InputProps, disableUnderline: true }}
-                                />
-                              )}
-                            />
-                          </TableCell>
-                          {renderMachineCell(i, "machine_id", r)}
-                          {renderMachineCell(i, "machine_id2", r)}
-                          <TableCell sx={cellSx}>
-                            <TextField
-                              size="small"
-                              variant="standard"
-                              value={r.line_no}
-                              onChange={(e) => setRowField(i, "line_no", e.target.value)}
-                              InputProps={{ disableUnderline: true }}
-                              inputProps={{ "aria-label": `Row ${i + 1} line no` }}
-                              sx={{ width: 55 }}
-                            />
-                          </TableCell>
-                          <TableCell sx={cellSx}>
-                            <Autocomplete
-                              autoHighlight
-                              options={qualities}
-                              getOptionLabel={(opt) => opt.label}
-                              value={quality ?? null}
-                              onChange={(_, newVal) =>
-                                setRowField(i, "quality_id", newVal ? Number(newVal.value) : "")
-                              }
-                              isOptionEqualToValue={(opt, val) => opt.value === val.value}
-                              size="small"
-                              renderInput={(params) => (
-                                <TextField
-                                  {...params}
-                                  variant="standard"
-                                  placeholder="Q-Code"
-                                  InputProps={{ ...params.InputProps, disableUnderline: true }}
-                                />
-                              )}
-                            />
-                          </TableCell>
-                          <TableCell sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {quality?.quality_type ?? "—"}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <TextField
-                              type="number"
-                              size="small"
-                              variant="standard"
-                              value={r.wk_hrs}
-                              onChange={(e) => setRowField(i, "wk_hrs", e.target.value)}
-                              InputProps={{ disableUnderline: true }}
-                              inputProps={{
-                                step: "any",
-                                min: 0,
-                                "aria-label": `Row ${i + 1} wk hrs`,
-                                style: { textAlign: "right" },
-                              }}
-                              sx={{ width: 65 }}
-                            />
-                          </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <TextField
-                              type="number"
-                              size="small"
-                              variant="standard"
-                              value={r.prod}
-                              onChange={(e) => setRowField(i, "prod", e.target.value)}
-                              InputProps={{ disableUnderline: true }}
-                              inputProps={{
-                                step: "any",
-                                min: 0,
-                                "aria-label": `Row ${i + 1} prod`,
-                                style: { textAlign: "right" },
-                              }}
-                              sx={{ width: 80 }}
-                            />
-                          </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {rate != null ? rate.toFixed(6) : "—"}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {amount != null ? amount.toFixed(2) : "—"}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right" sx={cellSx}>
-                            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                              {payable != null ? payable.toFixed(2) : "—"}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="center" sx={{ ...cellSx, whiteSpace: "nowrap" }}>
-                            {isRowSavedClean(r) ? (
-                              <Chip size="small" color="success" label="Saved" />
-                            ) : (
-                              <Tooltip title={`Save row ${i + 1}`}>
-                                <span>
-                                  <IconButton
-                                    size="small"
-                                    color="primary"
-                                    disabled={!rowSaveable(r) || saving}
-                                    onClick={() => void handleSaveRow(i)}
-                                    aria-label={`Save row ${i + 1}`}
-                                  >
-                                    <SaveIcon size={16} />
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
-                            )}
-                            <Tooltip
-                              title={
-                                r.saved_id != null
-                                  ? "Already saved — cannot remove here"
-                                  : "Remove row"
-                              }
-                            >
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  disabled={rows.length <= 1 || r.saved_id != null}
-                                  onClick={() => removeRow(i)}
-                                  aria-label={`Remove row ${i + 1}`}
-                                >
-                                  <DeleteIcon size={16} />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
+                    {rows.map((r, i) => (
+                      <WeavingProdEntryRow
+                        key={`weave-row-${i}`}
+                        row={r}
+                        index={i}
+                        employees={employees}
+                        machines={machines}
+                        qualities={qualities}
+                        employeeById={employeeById}
+                        machineById={machineById}
+                        qualityById={qualityById}
+                        shownShift={showShift ? r.shift || shift : null}
+                        canSave={rowSaveable(r) && !saving}
+                        canRemove={rows.length > 1 && r.saved_id == null}
+                        onField={setRowField}
+                        onSave={handleSaveRow}
+                        onRemove={removeRow}
+                      />
+                    ))}
                   </TableBody>
                 </Table>
               </TableContainer>
@@ -691,6 +708,38 @@ export default function CreateWeavingProductionPage({
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={replaceCount !== null} onClose={() => setReplaceCount(null)}>
+        <DialogTitle>Replace existing entries?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            {prodDate.split("-").reverse().join("/")} already has {replaceCount} weaving production
+            entries (all shifts). They will be removed and replaced by the {nonBlankRows.length} rows
+            in this grid.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReplaceCount(null)}>Cancel</Button>
+          <Button variant="contained" color="error" onClick={() => void handleReplaceDate(replaceCount ?? 0)}>
+            Remove and save
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Also blocks edits: Save All marks rows by position, so they must not move meanwhile. */}
+      <Backdrop
+        open={saving || uploading}
+        sx={{ zIndex: (t) => t.zIndex.modal + 1, color: "common.white", flexDirection: "column", gap: 2 }}
+      >
+        <CircularProgress color="inherit" />
+        <Typography role="status">
+          {uploading
+            ? "Reading Excel..."
+            : progress
+              ? `Saving ${progress.done} of ${progress.total} rows...`
+              : "Saving..."}
+        </Typography>
+      </Backdrop>
 
       <Snackbar
         open={snackbar.open}
