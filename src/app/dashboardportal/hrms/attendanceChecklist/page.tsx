@@ -298,6 +298,7 @@ function AttendanceChecklistContent() {
         att_type: filters.att_type || undefined,
         emp_code: filters.emp_code.trim() || undefined,
         emp_name: filters.emp_name.trim() || undefined,
+        source: "atten",
       });
       if (res.error || !res.data) {
         throw new Error(res.error || "Failed to fetch attendance");

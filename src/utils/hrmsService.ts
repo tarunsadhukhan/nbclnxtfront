@@ -1053,6 +1053,8 @@ export interface AttendanceRegisterParams {
   att_type?: string;
   emp_code?: string;
   emp_name?: string;
+  /** "atten" = processed attendance (ATTEN) where the tenant reports from it (Winsome); ignored elsewhere. */
+  source?: "atten";
 }
 
 /**
@@ -1073,6 +1075,7 @@ export const buildAttendanceRegisterQuery = (
   if (params.att_type) qs.set("att_type", params.att_type);
   if (params.emp_code) qs.set("emp_code", params.emp_code);
   if (params.emp_name) qs.set("emp_name", params.emp_name);
+  if (params.source) qs.set("source", params.source);
   return qs.toString();
 };
 
