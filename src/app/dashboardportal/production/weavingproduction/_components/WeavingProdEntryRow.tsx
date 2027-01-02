@@ -166,7 +166,7 @@ const WeavingProdEntryRow = React.memo(function WeavingProdEntryRow({
         />
       </TableCell>
       <TableCell sx={cellSx}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem" }}>
           {quality?.quality_type ?? "—"}
         </Typography>
       </TableCell>
@@ -205,17 +205,17 @@ const WeavingProdEntryRow = React.memo(function WeavingProdEntryRow({
         />
       </TableCell>
       <TableCell align="right" sx={cellSx}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem" }}>
           {rate != null ? rate.toFixed(6) : "—"}
         </Typography>
       </TableCell>
       <TableCell align="right" sx={cellSx}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem" }}>
           {amount != null ? amount.toFixed(2) : "—"}
         </Typography>
       </TableCell>
       <TableCell align="right" sx={cellSx}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.875rem" }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem" }}>
           {payable != null ? payable.toFixed(2) : "—"}
         </Typography>
       </TableCell>

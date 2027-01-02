@@ -47,6 +47,13 @@ const EMPTY_EMPLOYEES: EmployeeOption[] = Object.freeze([]) as unknown as Employ
 const EMPTY_MACHINES: MachineOption[] = Object.freeze([]) as unknown as MachineOption[];
 const EMPTY_QUALITIES: QualityOption[] = Object.freeze([]) as unknown as QualityOption[];
 
+/** Smaller text for the whole entry screen, so more of the grid fits. */
+const compactTextSx = {
+  "& .MuiInputBase-input, & .MuiTableCell-root, & .MuiButton-root, & .MuiInputLabel-root": {
+    fontSize: "0.75rem",
+  },
+} as const;
+
 /** `detail` of a refused WEAVING_PROD_REPLACE_DATE call. */
 interface ReplaceErrorDetail {
   existing?: number;
@@ -528,7 +535,7 @@ export default function CreateWeavingProductionPage({
             pb: 1,
           }}
         >
-          <Typography variant="h6" component="span">
+          <Typography variant="subtitle1" component="span" sx={{ fontWeight: 600 }}>
             {title}
           </Typography>
           <IconButton onClick={onClose} size="small" aria-label="Close dialog">
@@ -549,7 +556,7 @@ export default function CreateWeavingProductionPage({
               <CircularProgress />
             </Box>
           ) : (
-            <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2, ...entryGridCellColorsSx }}>
+            <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2, ...entryGridCellColorsSx, ...compactTextSx }}>
               <Box
                 sx={{
                   display: "grid",
@@ -636,7 +643,6 @@ export default function CreateWeavingProductionPage({
                     border: "1px solid",
                     borderColor: "divider",
                     borderCollapse: "collapse",
-                    "& .MuiInputBase-input": { fontSize: "0.875rem" },
                   }}
                 >
                   <TableHead>
